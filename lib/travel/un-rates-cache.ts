@@ -13,7 +13,7 @@ const CACHE_PATH = path.join(process.cwd(), "data", "un-rates.json");
 const MANUAL_PATH = path.join(process.cwd(), "data", "un-rates-manual.json");
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
-const UN_HISTORY_URL = "https://treasury.un.org/operationalrates/xsqlHistory.php";
+export const UN_HISTORY_URL = "https://treasury.un.org/operationalrates/xsqlHistory.php";
 
 // Process-level memo so an outage doesn't cost every page load / claim action the full
 // FETCH_TIMEOUT_MS. A failed attempt is retried at most every FAILURE_RETRY_MS per warm server
@@ -122,7 +122,7 @@ function parseUnDate(text: string): string | null {
 }
 
 /** Parses the <table> HTML fragment returned by xsqlHistory.php for INstrRATECODE=MMK. */
-function parseMmkHistoryHtml(html: string): UnRate[] {
+export function parseMmkHistoryHtml(html: string): UnRate[] {
   const rates: UnRate[] = [];
   const rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
   let rowMatch: RegExpExecArray | null;
