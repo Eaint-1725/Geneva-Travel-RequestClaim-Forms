@@ -3,10 +3,6 @@
     {
       "path": "/api/cron/cleanup-blobs",
       "schedule": "0 18 * * *"
-    },
-    {
-      "path": "/api/cron/un-rates-monitor",
-      "schedule": "30 2 * * *"
     }
   ]
 }
