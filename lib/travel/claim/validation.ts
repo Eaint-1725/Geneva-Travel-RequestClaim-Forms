@@ -1,11 +1,17 @@
 import { checkRowDaySpanBoundary, rowFieldKey, validateRow } from "../validation";
-import type { UnRate } from "../un-rates";
+import { isRateOutdatedForDate, latestRate, type UnRate } from "../un-rates";
+import { formatDateLong } from "../format";
 import { resolveRowRate } from "./rate";
 import type { TravelClaimForm } from "./types";
 
 export interface ValidationResult {
   errors: Record<string, string>;
   isValid: boolean;
+  /**
+   * Same keys as `errors` (e.g. rowFieldKey(trip, row, "exchangeRate")), but never blocks
+   * submit/export and never affects isValid -- shown to the traveller and listed in the HR email.
+   */
+  warnings: Record<string, string>;
 }
 
 // Duplicated rather than imported from ../validation -- that file doesn't export its EMAIL_RE,
@@ -18,9 +24,13 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * check -- Travel Claim has no such field -- plus a per-row check that a rate could actually
  * be resolved for that row's Date. `unRates` must be the same UN rate history used to render
  * the rows (see resolveRowRate), so this agrees with what the user sees on screen.
+ * `ratesStale` is UnRatesPayload.stale from the same fetch: when true, a row dated after the
+ * newest rate on file gets a warning (not an error) -- see isRateOutdatedForDate.
  */
-export function validateClaimForm(form: TravelClaimForm, unRates: UnRate[]): ValidationResult {
+export function validateClaimForm(form: TravelClaimForm, unRates: UnRate[], ratesStale = false): ValidationResult {
   const errors: Record<string, string> = {};
+  const warnings: Record<string, string> = {};
+  const newestRate = latestRate(unRates);
   const { header, trips, signature, documents } = form;
 
   if (!header.month) errors["header.month"] = "Month is required";
@@ -56,6 +66,9 @@ export function validateClaimForm(form: TravelClaimForm, unRates: UnRate[]): Val
         validateRow(row, trip.id, header.month, errors, "ceiling", header.submissionDate, true);
         if (row.date && !resolveRowRate(row.date, unRates)) {
           errors[rowFieldKey(trip.id, row.id, "exchangeRate")] = "No UN rate on file for this date";
+        } else if (newestRate && isRateOutdatedForDate(row.date, unRates, ratesStale)) {
+          warnings[rowFieldKey(trip.id, row.id, "exchangeRate")] =
+            `Rate may be outdated — newest rate on file is from ${formatDateLong(newestRate.effectiveDate)} and the live UN rate service is unavailable.`;
         }
         checkRowDaySpanBoundary(row, trip.id, errors, unRates);
       }
@@ -64,5 +77,5 @@ export function validateClaimForm(form: TravelClaimForm, unRates: UnRate[]): Val
 
   if (!signature) errors["signature"] = "Employee signature is required — draw or upload one";
 
-  return { errors, isValid: Object.keys(errors).length === 0 };
+  return { errors, isValid: Object.keys(errors).length === 0, warnings };
 }

@@ -16,6 +16,7 @@ export default function ClaimTripBlock({
   onRemove,
   canRemove,
   errors,
+  warnings,
   submissionDate,
 }: {
   trip: Trip;
@@ -25,6 +26,8 @@ export default function ClaimTripBlock({
   onRemove: () => void;
   canRemove: boolean;
   errors: Record<string, string>;
+  /** Non-blocking warnings, same key shape as `errors` (see validateClaimForm). */
+  warnings: Record<string, string>;
   /** Header's Submission Date -- forwarded to each row as the row Date's ceiling (see validateRow). */
   submissionDate: string;
 }) {
@@ -68,6 +71,7 @@ export default function ClaimTripBlock({
               rowLabel={`Row ${i + 1}`}
               onChange={(next) => updateRow(row.id, next)}
               errors={rowErrors(errors, trip.id, row.id)}
+              warnings={rowErrors(warnings, trip.id, row.id)}
               resolvedRate={resolveRowRate(row.date, unRates)}
               perDiemUsd={calc.rows[i].perDiemUsd}
               amountMmk={calc.rows[i].amountMmk}

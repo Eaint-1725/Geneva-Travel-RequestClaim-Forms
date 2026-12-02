@@ -17,7 +17,7 @@ import {
   type TravelRequestImportPayload,
   type UploadedFile,
 } from "@/lib/travel/types";
-import { formatRateCaption, latestRate, type UnRate, type UnRatesPayload } from "@/lib/travel/un-rates";
+import { formatRateCaption, formatStaleRatesBanner, latestRate, type UnRate, type UnRatesPayload } from "@/lib/travel/un-rates";
 import { validateForm } from "@/lib/travel/validation";
 import ApprovalAttachmentsField from "@/components/travel/ApprovalAttachmentsField";
 import Field from "@/components/travel/Field";
@@ -77,6 +77,9 @@ export default function TravelRequestPage() {
   const [unRates, setUnRates] = useState<UnRate[]>([]);
   const [rateError, setRateError] = useState<string | null>(null);
   const [rateRefreshing, setRateRefreshing] = useState(false);
+  // From the same /api/exchange-rate payload -- drives the stale banner (see UnRatesPayload.stale).
+  const [ratesStale, setRatesStale] = useState(false);
+  const [ratesFetchedAt, setRatesFetchedAt] = useState<string | null>(null);
 
   const form: TravelRequestForm = { header, trips, signature, attachments };
   const { errors, isValid } = useMemo(() => validateForm(form), [header, trips, signature, attachments]);
@@ -93,6 +96,8 @@ export default function TravelRequestPage() {
       const res = await fetch(`/api/exchange-rate${forceRefresh ? "?refresh=1" : ""}`);
       const data = (await res.json()) as UnRatesPayload;
       setUnRates(data.rates);
+      setRatesStale(data.stale);
+      setRatesFetchedAt(data.fetchedAt);
       setRateError(data.rates.length === 0 ? (data.error ?? "Couldn't fetch the UN rate — please enter it manually") : null);
     } catch {
       setRateError("Couldn't fetch the UN rate — please enter it manually");
@@ -322,6 +327,11 @@ export default function TravelRequestPage() {
             </p>
           </div>
         </div>
+        {ratesStale && unRates.length > 0 && (
+          <p className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" role="status" data-testid="travel-rates-stale-banner">
+            {formatStaleRatesBanner(ratesFetchedAt)} The exchange rate above may be outdated.
+          </p>
+        )}
 
         {(header.team === "MAL" || header.team === "HIV") && (
           <div className="mt-3">

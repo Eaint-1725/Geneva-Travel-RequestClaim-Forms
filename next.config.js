@@ -12,6 +12,15 @@ const nextConfig = {
   // Next 14.2's stable equivalent is `serverExternalPackages` in Next 15+; this is the 14.2 name.
   experimental: {
     serverComponentsExternalPackages: ["@napi-rs/canvas", "pdfjs-dist", "unpdf"],
+    // lib/travel/un-rates-cache.ts reads both UN rate files from disk at runtime (the fallback
+    // cache and the manual stopgap rates). List them explicitly for every route that calls
+    // getUnRates, so they're always shipped with the function on Vercel rather than relying on
+    // automatic file tracing picking up a path.join(process.cwd(), ...) read.
+    outputFileTracingIncludes: {
+      "/api/exchange-rate": ["./data/un-rates.json", "./data/un-rates-manual.json"],
+      "/api/travel/claim-export": ["./data/un-rates.json", "./data/un-rates-manual.json"],
+      "/api/travel/claim/submit": ["./data/un-rates.json", "./data/un-rates-manual.json"],
+    },
   },
 };
 

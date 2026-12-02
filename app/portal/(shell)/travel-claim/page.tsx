@@ -41,7 +41,7 @@ import {
   type SubmissionType,
   type Trip,
 } from "@/lib/travel/types";
-import { formatRateCaption, latestRate, type UnRate, type UnRatesPayload } from "@/lib/travel/un-rates";
+import { formatRateCaption, formatStaleRatesBanner, latestRate, type UnRate, type UnRatesPayload } from "@/lib/travel/un-rates";
 import ClaimTripBlock from "./ClaimTripBlock";
 import ClaimDocumentField from "./ClaimDocumentField";
 import DocScanPanel from "./DocScanPanel";
@@ -120,9 +120,16 @@ export default function TravelClaimPage() {
   const [unRates, setUnRates] = useState<UnRate[]>([]);
   const [rateError, setRateError] = useState<string | null>(null);
   const [rateRefreshing, setRateRefreshing] = useState(false);
+  // From the same /api/exchange-rate payload -- drives the stale banner and the per-row
+  // "rate may be outdated" warnings (see UnRatesPayload.stale).
+  const [ratesStale, setRatesStale] = useState(false);
+  const [ratesFetchedAt, setRatesFetchedAt] = useState<string | null>(null);
 
   const form: TravelClaimForm = { header, trips, signature, documents };
-  const { errors, isValid } = useMemo(() => validateClaimForm(form, unRates), [header, trips, signature, documents, unRates]);
+  const { errors, isValid, warnings } = useMemo(
+    () => validateClaimForm(form, unRates, ratesStale),
+    [header, trips, signature, documents, unRates, ratesStale],
+  );
   const showErrors = interacted;
   const totalBytes = useMemo(() => totalDocumentBytes(documents), [documents]);
 
@@ -175,6 +182,8 @@ export default function TravelClaimPage() {
       const res = await fetch(`/api/exchange-rate${forceRefresh ? "?refresh=1" : ""}`);
       const data = (await res.json()) as UnRatesPayload;
       setUnRates(data.rates);
+      setRatesStale(data.stale);
+      setRatesFetchedAt(data.fetchedAt);
       setRateError(data.rates.length === 0 ? (data.error ?? "Couldn't fetch the UN rate history — per-row rates will show as unavailable") : null);
     } catch {
       setRateError("Couldn't fetch the UN rate history — per-row rates will show as unavailable");
@@ -559,6 +568,11 @@ export default function TravelClaimPage() {
           </Field>
         </div>
 
+        {ratesStale && unRates.length > 0 && (
+          <p className="mt-3 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" role="status" data-testid="travel-claim-rates-stale-banner">
+            {formatStaleRatesBanner(ratesFetchedAt)} Rows dated after the newest rate on file are flagged below.
+          </p>
+        )}
         <p className="mt-3 text-[11px] text-gray-500" data-testid="travel-claim-rate-status">
           {rateError && unRates.length === 0 ? rateError : activeRate ? formatRateCaption(activeRate) : "Loading UN rate history…"}{" "}
           <button
@@ -608,6 +622,7 @@ export default function TravelClaimPage() {
             onRemove={() => removeTrip(trip.id)}
             canRemove={trips.length > 1}
             errors={showErrors ? errors : {}}
+            warnings={warnings}
             submissionDate={header.submissionDate}
           />
         ))}

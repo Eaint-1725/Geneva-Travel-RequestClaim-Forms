@@ -20,6 +20,7 @@ export default function ClaimRowFields({
   rowLabel,
   onChange,
   errors,
+  warnings,
   resolvedRate,
   perDiemUsd,
   amountMmk,
@@ -30,6 +31,8 @@ export default function ClaimRowFields({
   rowLabel: string;
   onChange: (row: Row) => void;
   errors: Record<string, string>;
+  /** Non-blocking warnings for this row, keyed like `errors` (e.g. exchangeRate). */
+  warnings: Record<string, string>;
   /** The UN rate resolved for this row's Date (§4), or null if no Date yet / none on file. */
   resolvedRate: UnRate | null;
   perDiemUsd: number;
@@ -148,6 +151,11 @@ export default function ClaimRowFields({
           <p className="mt-0.5 text-[11px] text-gray-500" data-testid={tid("exchange-rate-caption")}>
             {rateCaption}
           </p>
+          {warnings.exchangeRate && !errors.exchangeRate && (
+            <p className="mt-0.5 text-[11px] text-amber-700" data-testid={tid("exchange-rate-warning")}>
+              ⚠ {warnings.exchangeRate}
+            </p>
+          )}
         </div>
         <Field label="Purpose of travel" error={errors.purpose} width="w-full lg:w-56">
           <textarea

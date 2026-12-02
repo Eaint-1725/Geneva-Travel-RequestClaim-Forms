@@ -1,0 +1,4 @@
+{
+  "_comment": "STOPGAP while treasury.un.org is down. Add one entry per UN operational rate change for MMK, copied from an official UN source: { \"rate\": <MMK per USD>, \"effectiveDate\": \"YYYY-MM-DD\" }. Order doesn't matter. A rate fetched from UN with the same effectiveDate always replaces the manual one, so entries can be left in place once UN is back (or deleted). Editing this file needs a commit + redeploy to take effect on Vercel.",
+  "rates": []
+}

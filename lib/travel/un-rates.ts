@@ -11,16 +11,28 @@ export interface UnRate {
   rate: number;
   /** YYYY-MM-DD */
   effectiveDate: string;
+  /** True for a stopgap entry from data/un-rates-manual.json, i.e. NOT fetched from UN Treasury. */
+  manual?: boolean;
 }
 
 export type UnRatesSource = "live" | "cache" | "none";
 
 export interface UnRatesPayload {
   rates: UnRate[];
+  /** When the UN-fetched part of `rates` was last successfully fetched from UN Treasury. */
   fetchedAt: string | null;
   source: UnRatesSource;
+  /**
+   * True when the live UN fetch is not confirmed working: the rates come from the fallback file
+   * (or nowhere) and that file's fetchedAt is more than STALE_AFTER_MS old. Computed server-side
+   * so the banner and the claim's out-of-date-rate warning always agree.
+   */
+  stale: boolean;
   error?: string;
 }
+
+/** How old the UN-fetched data may be before the pages show the stale banner. */
+export const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -94,5 +106,25 @@ export function formatRateCaption(rate: UnRate): string {
 
 /** Short per-row caption for an auto-derived, locked rate (Travel Claim rows). */
 export function formatAutoRateCaption(rate: UnRate): string {
-  return `Auto — UN rate effective ${formatUnDate(rate.effectiveDate)}`;
+  return rate.manual
+    ? `Auto — manually entered rate effective ${formatUnDate(rate.effectiveDate)}`
+    : `Auto — UN rate effective ${formatUnDate(rate.effectiveDate)}`;
+}
+
+/** Banner text for when the live UN service is unavailable and the rates are from the fallback file. */
+export function formatStaleRatesBanner(fetchedAt: string | null): string {
+  if (!fetchedAt) return "Exchange rates could not be loaded — the live UN rate service is currently unavailable.";
+  return `Exchange rates last updated ${formatUnDate(fetchedAt.slice(0, 10))} — live rate service is currently unavailable.`;
+}
+
+/**
+ * True when `date` is later than the newest rate on file AND the rate history isn't confirmed
+ * current (`stale`, see UnRatesPayload). While UN is live, a date after the newest effective date
+ * is normal -- that rate is simply still in effect -- so this only fires during an outage, when a
+ * newer rate may have been published that we don't have. A warning, never a block.
+ */
+export function isRateOutdatedForDate(date: string, rates: UnRate[], stale: boolean): boolean {
+  if (!stale || !date) return false;
+  const newest = latestRate(rates);
+  return newest !== null && date > newest.effectiveDate;
 }

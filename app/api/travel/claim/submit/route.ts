@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { get } from "@vercel/blob";
 import { buildTravelClaimWorkbook } from "@/lib/travel/claim/export-workbook";
 import { validateClaimForm } from "@/lib/travel/claim/validation";
+import { rowFieldKey } from "@/lib/travel/validation";
 import { getUnRates } from "@/lib/travel/un-rates-cache";
 import { sendGraphEmailWithAttachments, type GraphEmailAttachmentBuffer } from "@/lib/email/graph";
 import { formatMmk, ordinal, todayIso } from "@/lib/travel/format";
@@ -87,6 +88,19 @@ function buildScanOverrideLines(coverScanStatus?: DocScanStatus, reportScanStatu
   return lines.length > 0 ? ["", "⚠ Scan overrides:", ...lines] : [];
 }
 
+/** Trailing block listing every row whose exchange rate may be outdated (UN rate service down --
+ * see validateClaimForm's warnings). Empty when there are none, so normal emails are unchanged. */
+function buildRateWarningLines(form: TravelClaimForm, warnings: Record<string, string>): string[] {
+  const lines: string[] = [];
+  form.trips.forEach((trip, t) => {
+    trip.rows.forEach((row, r) => {
+      const warning = warnings[rowFieldKey(trip.id, row.id, "exchangeRate")];
+      if (warning) lines.push(`- Trip ${t + 1}, Row ${r + 1} (${row.date}): ${warning}`);
+    });
+  });
+  return lines.length > 0 ? ["", "⚠ Exchange-rate warnings (please verify before approving):", ...lines] : [];
+}
+
 function buildEmailBody(
   form: TravelClaimForm,
   meta: SubmissionMeta,
@@ -94,6 +108,7 @@ function buildEmailBody(
   excelFileName: string,
   attached: DocToSend[],
   linked: DocToSend[],
+  rateWarningLines: string[],
 ): string {
   const lines = [
     ...buildNoteBlockLines(meta),
@@ -122,6 +137,7 @@ function buildEmailBody(
     for (const d of linked) lines.push(`- ${d.label}: ${d.file.name} — ${d.file.url}`);
   }
   lines.push(...buildScanOverrideLines(form.coverScanStatus, form.reportScanStatus));
+  lines.push(...rateWarningLines);
   return lines.join("\n");
 }
 
@@ -145,12 +161,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // Re-derive the UN rate history server-side (never trust a client-supplied rate) -- the
   // same source used to render the rows and to validate them.
-  const { rates: unRates } = await getUnRates();
+  const { rates: unRates, stale: ratesStale } = await getUnRates();
 
-  const { isValid, errors } = validateClaimForm(form, unRates);
+  const { isValid, errors, warnings } = validateClaimForm(form, unRates, ratesStale);
   if (!isValid) {
     return NextResponse.json({ error: "The claim is missing required fields", errors }, { status: 400 });
   }
+  const rateWarningLines = buildRateWarningLines(form, warnings);
+  if (rateWarningLines.length > 0) console.warn(`[claim-submit] step=validate rateWarnings=${Object.keys(warnings).length}`);
 
   // Built before the send so the slow-ish step (workbook generation) never lands after the
   // email is already on its way -- the send is the point past which a failure must not read
@@ -235,7 +253,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       to: recipients,
       replyTo: form.header.email,
       subject,
-      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, excelFileName, attached, linked),
+      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, excelFileName, attached, linked, rateWarningLines),
       attachments,
     });
     console.log("[claim-submit] step=sendMail ok");
