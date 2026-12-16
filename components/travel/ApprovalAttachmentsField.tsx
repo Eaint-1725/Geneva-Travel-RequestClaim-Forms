@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { deleteRequestBlobs } from "@/lib/travel/request-uploads-client";
-import { MAX_FILE_BYTES, MAX_TOTAL_ATTACH_BYTES, formatBytes } from "@/lib/travel/request-uploads";
+import { MAX_FILE_BYTES, formatBytes } from "@/lib/travel/request-uploads";
 import type { UploadedFile } from "@/lib/travel/types";
+import SubmissionSizeNote from "./SubmissionSizeNote";
 
 interface PendingEntry {
   /** Stable per-file id, independent of filename -- lets two same-named files upload/fail
@@ -22,12 +23,15 @@ interface PendingEntry {
 // multi-file, any file type, no pre-submit scan hook).
 export default function ApprovalAttachmentsField({
   files,
+  submissionBytes,
   onChange,
   error,
   disabled = false,
   onUploadingChange,
 }: {
   files: UploadedFile[];
+  /** Excel allowance + every file -- computed by the page, which also gates Submit on it. */
+  submissionBytes: number;
   onChange: (files: UploadedFile[]) => void;
   error?: string;
   disabled?: boolean;
@@ -107,19 +111,15 @@ export default function ApprovalAttachmentsField({
 
   const uploading = pending.filter((e) => e.status === "uploading");
   const failed = pending.filter((e) => e.status === "error");
-  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
 
   return (
     <div data-testid="travel-attachments">
       <p className="mb-1 text-sm font-medium text-navy-900">Approval Attachments</p>
       <p className="mb-1 text-[11px] text-gray-500">Any file type, multiple files allowed. Required.</p>
-      <p className="mb-1 text-[11px] text-gray-500">
-        Per-file limit {formatBytes(MAX_FILE_BYTES)}. Total uploaded so far:{" "}
-        <strong data-testid="travel-attachments-total">{formatBytes(totalBytes)}</strong>
-        {totalBytes > MAX_TOTAL_ATTACH_BYTES
-          ? " — some files will be sent as secure download links instead of attachments (still delivered, just not attached)."
-          : `, within the ${formatBytes(MAX_TOTAL_ATTACH_BYTES)} email attachment budget.`}
-      </p>
+      <p className="text-[11px] text-gray-500">Per-file limit {formatBytes(MAX_FILE_BYTES)}.</p>
+      <div className="mb-1">
+        <SubmissionSizeNote totalBytes={submissionBytes} variant="summary" testid="travel-attachments-size" />
+      </div>
       <Dropzone
         onFiles={(fs) => void handleFiles(fs)}
         multiple

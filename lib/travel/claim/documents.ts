@@ -1,6 +1,6 @@
 // Shared by the upload UI, form validation, and the submit route -- one source of truth for
-// the size/type rules in the Travel Claim spec, so the client-side reject message and the
-// server-side attach/link decision never drift apart.
+// the per-file size/type rules in the Travel Claim spec, so the client-side reject message and
+// the server never drift apart.
 
 import type { ClaimDocuments } from "./types";
 
@@ -11,8 +11,7 @@ import type { ClaimDocuments } from "./types";
  */
 export const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB
 
-/** Total attachment budget for the HR email (Excel + files) -- stays well under M365's ~25-35MB ceiling. */
-export const MAX_TOTAL_ATTACH_BYTES = 20 * 1024 * 1024; // 20 MB
+// The 20 MB total (Excel + all files) is shared with Travel Request: see lib/travel/submission-size.ts.
 
 /** Blob storage is a STAGING area only, between upload and submission -- never permanent storage
  * (see lib/travel/claim/blob-cleanup.ts). Shared by the upload route (where the prefix is set)
@@ -27,7 +26,7 @@ export const OPTIONAL_DOC_KEYS: OptionalDocKey[] = [
   "justification", "approvedEmail", "airTicket", "declaration", "certificate",
 ];
 
-/** Stable checklist order -- drives both the attach/link split and the email's document listing.
+/** Stable checklist order -- drives both the email's attachment order and its document listing.
  * HR wants a predictable email order (Cover, [Excel], Request, Voucher(s), Report, then the
  * optional checkbox docs) -- see app/api/travel/claim/submit/route.ts for where the generated
  * Excel gets spliced in as "Travel Claim", between Travel Cover and Travel Request. */

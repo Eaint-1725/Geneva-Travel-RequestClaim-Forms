@@ -32,8 +32,16 @@ Exchange rates
 
 Request documents
 - Approval Attachments are required on Travel Request: at least one file, any file type, multiple files allowed.
-- Each file is at most 4 MB. Above a 20 MB total, the extra files are sent as secure download links instead of email attachments.
+- Each file is at most 4 MB.
 - Approval Attachments are not imported from Excel; the user uploads them again.
+
+File size limit (both forms)
+- The Excel plus all uploaded files must be 20 MB or less. One shared rule: lib/travel/submission-size.ts.
+- Each file is at most 4 MB (Request and Claim).
+- The form adds an allowance for the Excel (100 KB + the signature image). Over 20 MB, Submit is disabled and both the documents section and the Submit area show "Your files total X MB. The limit is 20 MB. Please remove, compress or combine some files."
+- The server checks again with the real Excel and file sizes before sending. If it's over, it returns that message (HTTP 413), sends no email and deletes no files.
+- Every file is a real email attachment. Never send files as links: uploads are private and deleted after sending, so HR could not open them.
+- Uploaded files are deleted only after the email is sent successfully. If sending fails, they stay so the user can retry.
 
 Claim documents and scan
 - Required: 1 Travel Request PDF, 1 Travel Cover PDF, 1 Travel Report PDF, at least 1 Voucher. All teams, including HIV.

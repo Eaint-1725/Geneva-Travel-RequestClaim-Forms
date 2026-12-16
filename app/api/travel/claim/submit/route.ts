@@ -7,7 +7,8 @@ import { getUnRates } from "@/lib/travel/un-rates-cache";
 import { sendGraphEmailWithAttachments, type GraphEmailAttachmentBuffer } from "@/lib/email/graph";
 import { formatMmk, ordinal, todayIso } from "@/lib/travel/format";
 import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLabel } from "@/lib/travel/submission-naming";
-import { ALL_DOC_KEYS, DOC_LABELS, MAX_TOTAL_ATTACH_BYTES, type DocKey } from "@/lib/travel/claim/documents";
+import { ALL_DOC_KEYS, DOC_LABELS, type DocKey } from "@/lib/travel/claim/documents";
+import { isOverSubmissionLimit, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
 import { deleteClaimUploadBlobs } from "@/lib/travel/claim/blob-cleanup";
 import type { DocScanStatus, TravelClaimForm, UploadedFile } from "@/lib/travel/claim/types";
 import {
@@ -52,9 +53,9 @@ function isInvalidMeta(meta: unknown): boolean {
 
 /** Where "Travel Claim" (the generated Excel, not a DocKey -- it's never uploaded) belongs among
  * `attached`'s already-ordered entries: right after any Travel Cover entry, right before Travel
- * Request. Falls back to the front when there's no Travel Cover among the attached docs (e.g.
- * HIV in-town, or the rare case a huge Cover got linked instead), so the position is always
- * defined. Shared by the body listing and the real Graph attachment order so they can never drift. */
+ * Request. Falls back to the front when there's no Travel Cover among the attached docs, so the
+ * position is always defined. Shared by the body listing and the real Graph attachment order so
+ * they can never drift. */
 function excelInsertIndex(attached: DocToSend[]): number {
   const idx = attached.findIndex((d) => d.key !== "travelCover");
   return idx === -1 ? attached.length : idx;
@@ -107,7 +108,6 @@ function buildEmailBody(
   grandTotalMmk: number,
   excelFileName: string,
   attached: DocToSend[],
-  linked: DocToSend[],
   rateWarningLines: string[],
 ): string {
   const lines = [
@@ -132,10 +132,6 @@ function buildEmailBody(
   lines.push(`- Travel Claim: ${excelFileName}`);
   attached.slice(insertAt).forEach((d) => lines.push(`- ${d.label}: ${d.file.name}`));
 
-  if (linked.length > 0) {
-    lines.push("", "Additional documents (sent as secure links -- combined size was over the email attachment limit):");
-    for (const d of linked) lines.push(`- ${d.label}: ${d.file.name} — ${d.file.url}`);
-  }
   lines.push(...buildScanOverrideLines(form.coverScanStatus, form.reportScanStatus));
   lines.push(...rateWarningLines);
   return lines.join("\n");
@@ -176,6 +172,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const { buffer: excelBuffer, grandTotal } = await buildTravelClaimWorkbook(form, unRates);
   console.log("[claim-submit] step=excel ok");
 
+  // Flatten every uploaded document in a stable, checklist order -- the same list drives the size
+  // check, the attachments and the email body's document listing.
+  const allDocs: DocToSend[] = ALL_DOC_KEYS.flatMap((key) =>
+    form.documents[key].map((file) => ({ key, label: DOC_LABELS[key], file })),
+  );
+
+  // 20 MB cap on Excel + every document (see lib/travel/submission-size.ts). First check with the
+  // declared file sizes, before fetching anything; the real fetched bytes are checked again below.
+  // Either way, an over-limit claim returns here: no email is sent and no blob is deleted, so the
+  // traveller can remove/compress files and submit again. Mirrors app/api/travel/submit/route.ts.
+  const declaredTotal = submissionTotalBytes(excelBuffer.byteLength, allDocs.map((d) => d.file.size));
+  if (isOverSubmissionLimit(declaredTotal)) {
+    console.warn(`[claim-submit] step=sizeCheck rejected declaredBytes=${declaredTotal}`);
+    return NextResponse.json({ error: submissionTooLargeMessage(declaredTotal) }, { status: 413 });
+  }
+
   const hrRecipient = process.env.HR_RECIPIENT;
   if (!hrRecipient) {
     console.error("[claim-submit] step=config error=missing HR_RECIPIENT");
@@ -196,33 +208,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const recipients = travellerEmail ? [hrRecipient, travellerEmail] : [hrRecipient];
 
-  // Flatten every uploaded document in a stable, checklist order -- the same list drives both
-  // the attach/link split below and the email body's document listing.
-  const allDocs: DocToSend[] = ALL_DOC_KEYS.flatMap((key) =>
-    form.documents[key].map((file) => ({ key, label: DOC_LABELS[key], file })),
-  );
-
-  // Excel is always attached -- it's the primary deliverable, not optional. Everything else
-  // attaches while the running total (Excel + files already queued) stays within the 20MB
-  // email budget; once a file wouldn't fit, that file and everything after it (in checklist
-  // order) is linked instead. This keeps the core documents (Cover/Request/Voucher/Report)
-  // attached ahead of the optional checkbox items whenever there's a choice to make.
-  let runningBytes = excelBuffer.byteLength;
-  const attached: DocToSend[] = [];
-  const linked: DocToSend[] = [];
-  for (const doc of allDocs) {
-    if (runningBytes + doc.file.size <= MAX_TOTAL_ATTACH_BYTES) {
-      attached.push(doc);
-      runningBytes += doc.file.size;
-    } else {
-      linked.push(doc);
-    }
-  }
-
+  // The Excel and every document go to HR as real email attachments -- the 20 MB check above
+  // guarantees they fit.
   let attachments: GraphEmailAttachmentBuffer[];
   try {
     const fetchedDocs = await Promise.all(
-      attached.map(async (doc) => {
+      allDocs.map(async (doc) => {
         // Blobs are private -- a plain fetch(url) isn't authenticated and would 403. get()
         // reads them server-side using BLOB_READ_WRITE_TOKEN instead.
         const result = await get(doc.file.url, { access: "private" });
@@ -240,7 +231,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // Same position as the body's "Attached documents" listing -- right after Travel Cover,
     // right before Travel Request -- so the two never drift apart.
     const excelAttachment: GraphEmailAttachmentBuffer = { name: excelFileName, contentType: XLSX_CONTENT_TYPE, content: excelBuffer };
-    const insertAt = excelInsertIndex(attached);
+    const insertAt = excelInsertIndex(allDocs);
     attachments = [...fetchedDocs.slice(0, insertAt), excelAttachment, ...fetchedDocs.slice(insertAt)];
     console.log(`[claim-submit] step=fetchBlobs ok count=${fetchedDocs.length}`);
   } catch (e) {
@@ -248,12 +239,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Couldn't prepare the uploaded documents — please try again" }, { status: 502 });
   }
 
+  // Same 20 MB check with the real bytes actually fetched (the declared sizes come from the
+  // browser). Still before the send, so nothing is emailed and nothing is deleted.
+  const realTotal = submissionTotalBytes(0, attachments.map((a) => a.content.byteLength));
+  if (isOverSubmissionLimit(realTotal)) {
+    console.warn(`[claim-submit] step=sizeCheck rejected realBytes=${realTotal}`);
+    return NextResponse.json({ error: submissionTooLargeMessage(realTotal) }, { status: 413 });
+  }
+
   try {
     await sendGraphEmailWithAttachments({
       to: recipients,
       replyTo: form.header.email,
       subject,
-      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, excelFileName, attached, linked, rateWarningLines),
+      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, excelFileName, allDocs, rateWarningLines),
       attachments,
     });
     console.log("[claim-submit] step=sendMail ok");
@@ -281,8 +280,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // downloaded copy is byte-identical to what HR received, not a separately regenerated file.
   return NextResponse.json({
     ok: true,
-    attachedCount: attached.length,
-    linkedCount: linked.length,
+    attachedCount: allDocs.length,
     excelFileName,
     excelBase64: excelBuffer.toString("base64"),
   });

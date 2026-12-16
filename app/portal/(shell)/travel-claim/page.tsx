@@ -6,6 +6,7 @@ import Button from "@/components/Button";
 import Field from "@/components/travel/Field";
 import ImportExcelDialog from "@/components/travel/ImportExcelDialog";
 import SignaturePad from "@/components/travel/SignaturePad";
+import SubmissionSizeNote from "@/components/travel/SubmissionSizeNote";
 import SubmitNoteDialog, { isSubmitNoteValid } from "@/components/travel/SubmitNoteDialog";
 import { calcClaimGrandTotal } from "@/lib/travel/claim/calc";
 import { deleteClaimBlobs } from "@/lib/travel/claim/blob-client";
@@ -24,13 +25,13 @@ import { validateClaimForm } from "@/lib/travel/claim/validation";
 import {
   DOC_LABELS,
   MAX_FILE_BYTES,
-  MAX_TOTAL_ATTACH_BYTES,
   OPTIONAL_DOC_KEYS,
   formatBytes,
   totalDocumentBytes,
   type OptionalDocKey,
 } from "@/lib/travel/claim/documents";
 import { formatDateLong, formatMmk, formatUsd } from "@/lib/travel/format";
+import { estimateExcelBytes, isOverSubmissionLimit } from "@/lib/travel/submission-size";
 import { TEAMS } from "@/lib/travel/rates";
 import {
   makeEmptyTrip,
@@ -131,7 +132,13 @@ export default function TravelClaimPage() {
     [header, trips, signature, documents, unRates, ratesStale],
   );
   const showErrors = interacted;
-  const totalBytes = useMemo(() => totalDocumentBytes(documents), [documents]);
+  // Excel (estimated: allowance + signature) + every uploaded document, against the 20 MB limit
+  // shared with Travel Request -- see lib/travel/submission-size.ts.
+  const submissionBytes = useMemo(
+    () => estimateExcelBytes(signature?.dataUrl) + totalDocumentBytes(documents),
+    [signature, documents],
+  );
+  const overSizeLimit = isOverSubmissionLimit(submissionBytes);
 
   // Every required check not yet "pass" and not explicitly overridden -- see DocScanPanel and
   // the plan this shipped with (§B/§D). Empty once every required check passes, or every failing
@@ -428,7 +435,7 @@ export default function TravelClaimPage() {
     setNotice(null);
     // Keep the existing validation + scan-gating checks first -- the dialog only opens once the
     // form AND the document scans are both clear; it must never become a way to bypass either.
-    if (!isValid || uploadingFields.size > 0 || docsGateActive || coverScanning || reportScanning || optionalDocsGateActive) return;
+    if (!isValid || uploadingFields.size > 0 || docsGateActive || coverScanning || reportScanning || optionalDocsGateActive || overSizeLimit) return;
     setDialogOpen(true);
   }
 
@@ -647,12 +654,10 @@ export default function TravelClaimPage() {
 
       <div className="mb-4 rounded-lg border border-gray-200 bg-white p-5" data-testid="travel-claim-documents-card">
         <h2 className="mb-1 text-sm font-semibold text-navy-900">Supporting documents</h2>
-        <p className="mb-3 text-sm text-gray-500">
-          Per-file limit {formatBytes(MAX_FILE_BYTES)}. Total uploaded so far: <strong data-testid="travel-claim-documents-total">{formatBytes(totalBytes)}</strong>
-          {totalBytes > MAX_TOTAL_ATTACH_BYTES
-            ? " — some files will be emailed to HR as secure download links instead of attachments (still delivered, just not attached)."
-            : `, within the ${formatBytes(MAX_TOTAL_ATTACH_BYTES)} email attachment budget.`}
-        </p>
+        <p className="text-sm text-gray-500">Per-file limit {formatBytes(MAX_FILE_BYTES)}.</p>
+        <div className="mb-3">
+          <SubmissionSizeNote totalBytes={submissionBytes} variant="summary" testid="travel-claim-documents-size" />
+        </div>
 
         {docsGateActive && (
           <div className="mb-3 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700" data-testid="travel-claim-doc-gate-notice">
@@ -812,7 +817,7 @@ export default function TravelClaimPage() {
             type="button"
             variant="primary"
             onClick={handleSubmitClick}
-            disabled={busy || !isValid || uploadingFields.size > 0 || coverScanning || reportScanning || docsGateActive || optionalDocsGateActive}
+            disabled={busy || !isValid || uploadingFields.size > 0 || coverScanning || reportScanning || docsGateActive || optionalDocsGateActive || overSizeLimit}
             className="max-lg:min-h-[44px] max-lg:w-full"
             data-testid="travel-claim-submit-btn"
           >
@@ -833,6 +838,7 @@ export default function TravelClaimPage() {
         {isValid && uploadingFields.size === 0 && !coverScanning && !reportScanning && !docsGateActive && optionalDocsGateActive && (
           <p className="mt-1 text-xs text-red-600">Upload a file for each ticked optional document above, or untick it, before submitting.</p>
         )}
+        <SubmissionSizeNote totalBytes={submissionBytes} variant="message" testid="travel-claim-submit-size" />
       </div>
 
       <SubmitNoteDialog

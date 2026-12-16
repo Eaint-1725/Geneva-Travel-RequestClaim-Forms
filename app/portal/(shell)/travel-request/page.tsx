@@ -19,10 +19,12 @@ import {
 } from "@/lib/travel/types";
 import { formatRateCaption, formatStaleRatesBanner, latestRate, type UnRate, type UnRatesPayload } from "@/lib/travel/un-rates";
 import { validateForm } from "@/lib/travel/validation";
+import { estimateExcelBytes, isOverSubmissionLimit, submissionTotalBytes } from "@/lib/travel/submission-size";
 import ApprovalAttachmentsField from "@/components/travel/ApprovalAttachmentsField";
 import Field from "@/components/travel/Field";
 import ImportExcelDialog from "@/components/travel/ImportExcelDialog";
 import SignaturePad from "@/components/travel/SignaturePad";
+import SubmissionSizeNote from "@/components/travel/SubmissionSizeNote";
 import SubmitNoteDialog, { isSubmitNoteValid } from "@/components/travel/SubmitNoteDialog";
 import TripBlock from "./TripBlock";
 
@@ -84,6 +86,15 @@ export default function TravelRequestPage() {
   const form: TravelRequestForm = { header, trips, signature, attachments };
   const { errors, isValid } = useMemo(() => validateForm(form), [header, trips, signature, attachments]);
   const showErrors = interacted;
+
+  // Excel (estimated: allowance + signature) + every Approval Attachment, against the 20 MB
+  // limit shared with Travel Claim -- see lib/travel/submission-size.ts. Kept separate from
+  // isValid so the "fill in every required field" hint stays accurate.
+  const submissionBytes = useMemo(
+    () => submissionTotalBytes(estimateExcelBytes(signature?.dataUrl), attachments.map((f) => f.size)),
+    [signature, attachments],
+  );
+  const overSizeLimit = isOverSubmissionLimit(submissionBytes);
 
   const exchangeRate = header.exchangeRate ?? 0;
   const grandTotal = useMemo(() => calcGrandTotal(trips, exchangeRate), [trips, exchangeRate]);
@@ -193,7 +204,7 @@ export default function TravelRequestPage() {
     setNotice(null);
     // Keep the existing validation gate first -- the dialog only opens once the form itself
     // is valid; it must never become a way to bypass required-field checks.
-    if (!isValid || attachmentsUploading) return;
+    if (!isValid || attachmentsUploading || overSizeLimit) return;
     setDialogOpen(true);
   }
 
@@ -414,6 +425,7 @@ export default function TravelRequestPage() {
         <div className="mt-3">
           <ApprovalAttachmentsField
             files={attachments}
+            submissionBytes={submissionBytes}
             onChange={updateAttachments}
             error={showErrors ? errors["attachments"] : undefined}
             disabled={busy}
@@ -424,7 +436,7 @@ export default function TravelRequestPage() {
 
       <div className="mb-4 rounded-lg border border-gray-200 bg-white p-5">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-          <Button type="button" variant="primary" onClick={handleSubmitClick} disabled={busy || !isValid || attachmentsUploading} className="max-lg:min-h-[44px] max-lg:w-full" data-testid="travel-submit-btn">
+          <Button type="button" variant="primary" onClick={handleSubmitClick} disabled={busy || !isValid || attachmentsUploading || overSizeLimit} className="max-lg:min-h-[44px] max-lg:w-full" data-testid="travel-submit-btn">
             {busy ? "Sending…" : attachmentsUploading ? "Uploading…" : "Submit travel request"}
           </Button>
           <Button type="button" variant="secondary" onClick={handleClear} disabled={busy} className="max-lg:min-h-[44px] max-lg:w-full" data-testid="travel-clear-btn">
@@ -433,6 +445,7 @@ export default function TravelRequestPage() {
         </div>
         {!isValid && <p className="mt-1 text-xs text-gray-400">Fill in every required field above to enable submit.</p>}
         {isValid && attachmentsUploading && <p className="mt-1 text-xs text-gray-400">Waiting for uploads to finish…</p>}
+        <SubmissionSizeNote totalBytes={submissionBytes} variant="message" testid="travel-submit-size" />
       </div>
 
       <SubmitNoteDialog

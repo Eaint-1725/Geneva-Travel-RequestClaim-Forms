@@ -6,7 +6,7 @@ import { addSubmission } from "@/lib/portal/submissions";
 import { sendGraphEmailWithAttachments, type GraphEmailAttachmentBuffer } from "@/lib/email/graph";
 import { formatMmk, ordinal, todayIso } from "@/lib/travel/format";
 import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLabel } from "@/lib/travel/submission-naming";
-import { MAX_TOTAL_ATTACH_BYTES } from "@/lib/travel/request-uploads";
+import { isOverSubmissionLimit, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
 import { deleteRequestUploadBlobs } from "@/lib/travel/request-uploads-cleanup";
 import {
   SUBMISSION_NOTE_MAX_LENGTH,
@@ -14,7 +14,6 @@ import {
   SUBMISSION_NUMBER_MIN,
   type SubmissionMeta,
   type TravelRequestForm,
-  type UploadedFile,
 } from "@/lib/travel/types";
 
 export const runtime = "nodejs";
@@ -60,8 +59,6 @@ function buildEmailBody(
   meta: SubmissionMeta,
   grandTotalMmk: number,
   fileName: string,
-  attached: UploadedFile[],
-  linked: UploadedFile[],
 ): string {
   const lines = [
     ...buildNoteBlockLines(meta),
@@ -77,13 +74,8 @@ function buildEmailBody(
     "",
     "Attached documents:",
     `- Travel Request: ${fileName}`,
-    ...attached.map((f) => `- Approval Attachment: ${f.name}`),
+    ...form.attachments.map((f) => `- Approval Attachment: ${f.name}`),
   ];
-
-  if (linked.length > 0) {
-    lines.push("", "Additional Approval Attachments (sent as secure links -- combined size was over the email attachment limit):");
-    for (const f of linked) lines.push(`- ${f.name} — ${f.url}`);
-  }
 
   return lines.join("\n");
 }
@@ -117,6 +109,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const { buffer, grandTotal } = await buildTravelRequestWorkbook(form);
   console.log("[travel-submit] step=excel ok");
 
+  // 20 MB cap on Excel + every Approval Attachment (see lib/travel/submission-size.ts). First
+  // check with the declared file sizes, before fetching anything; the real fetched bytes are
+  // checked again below. Either way, an over-limit submission returns here: no email is sent and
+  // no blob is deleted, so the traveller can remove/compress files and submit again.
+  const declaredTotal = submissionTotalBytes(buffer.byteLength, form.attachments.map((f) => f.size));
+  if (isOverSubmissionLimit(declaredTotal)) {
+    console.warn(`[travel-submit] step=sizeCheck rejected declaredBytes=${declaredTotal}`);
+    return NextResponse.json({ error: submissionTooLargeMessage(declaredTotal) }, { status: 413 });
+  }
+
   const hrRecipient = process.env.HR_RECIPIENT;
   if (!hrRecipient) {
     console.error("[travel-submit] step=config error=missing HR_RECIPIENT");
@@ -137,26 +139,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const recipients = travellerEmail ? [hrRecipient, travellerEmail] : [hrRecipient];
 
-  // Excel is always attached -- it's the primary deliverable, not optional. Approval Attachments
-  // attach while the running total (Excel + files already queued) stays within the 20MB email
-  // budget; once a file wouldn't fit, that file and everything after it is linked instead.
-  // Mirrors app/api/travel/claim/submit/route.ts.
-  let runningBytes = buffer.byteLength;
-  const attached: UploadedFile[] = [];
-  const linked: UploadedFile[] = [];
-  for (const file of form.attachments) {
-    if (runningBytes + file.size <= MAX_TOTAL_ATTACH_BYTES) {
-      attached.push(file);
-      runningBytes += file.size;
-    } else {
-      linked.push(file);
-    }
-  }
-
+  // The Excel and every Approval Attachment go to HR as real email attachments -- the 20 MB
+  // check above guarantees they fit. Mirrors app/api/travel/claim/submit/route.ts.
   let attachments: GraphEmailAttachmentBuffer[];
   try {
     const fetchedFiles = await Promise.all(
-      attached.map(async (file) => {
+      form.attachments.map(async (file) => {
         // Blobs are private -- a plain fetch(url) isn't authenticated and would 403. get()
         // reads them server-side using BLOB_READ_WRITE_TOKEN instead.
         const result = await get(file.url, { access: "private" });
@@ -179,12 +167,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Couldn't prepare the uploaded attachments — please try again" }, { status: 502 });
   }
 
+  // Same 20 MB check with the real bytes actually fetched (the declared sizes come from the
+  // browser). Still before the send, so nothing is emailed and nothing is deleted.
+  const realTotal = submissionTotalBytes(0, attachments.map((a) => a.content.byteLength));
+  if (isOverSubmissionLimit(realTotal)) {
+    console.warn(`[travel-submit] step=sizeCheck rejected realBytes=${realTotal}`);
+    return NextResponse.json({ error: submissionTooLargeMessage(realTotal) }, { status: 413 });
+  }
+
   try {
     await sendGraphEmailWithAttachments({
       to: recipients,
       replyTo: form.header.email,
       subject,
-      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, fileName, attached, linked),
+      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, fileName),
       attachments,
     });
     console.log("[travel-submit] step=sendMail ok");

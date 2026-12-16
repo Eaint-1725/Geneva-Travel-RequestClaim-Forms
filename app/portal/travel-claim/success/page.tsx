@@ -39,8 +39,7 @@ export default function TravelClaimSuccessPage() {
           Your travel claim has been emailed to HR, and a copy of the Excel file has been downloaded to your device.
         </p>
         <p className="mb-6 rounded bg-success-light px-3 py-2 text-xs text-success-text">
-          HR will follow up using the email address you provided. Any documents that were too large to attach directly were included
-          as secure links instead.
+          HR will follow up using the email address you provided.
         </p>
         {excel && (
           <Button
