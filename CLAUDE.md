@@ -6,3 +6,41 @@ Travel Request / Travel Claim work is tracked as issues in the HRMS project (the
 "Travel" project). Related issues:
 - EMIN-59: Auto-fill latest UN exchange rate for Myanmar (Travel Request)
 - EMIN-120: UN rate outage handling (logging, stale banner, claim rate warnings, in-memory cache, manual rates)
+
+## Branches and deploy
+- main deploys to production. Test changes on a branch with a Vercel Preview first.
+- travel-claim is fully merged and retired. Start each new feature on a new branch from the latest local main, test it on a Vercel Preview, then merge to main.
+- data/un-rates.json is the production fallback for UN rates. Keep it tracked in git.
+
+## Business rules (do not change without Eaint's approval)
+Header
+- Submission date is locked to today in both forms (the server sets it again on submit).
+- Name, Position and Duty Station are typed manually. Team is a dropdown.
+- Notes show, and are required, only for MAL and HIV.
+
+Trip rows
+- Travel Request trip dates: today or later. Travel Claim trip dates: on or before the submission date.
+- Elsewhere (From or To) makes the matching township required, in both forms.
+- Air Ticket Cost and Terminal Allowance show, and are required, only when Mode is Air.
+- Terminal Allowance = From + To. Areas containing Mandalay, Heho or Naypyitaw = 25 USD; all others = 10 USD.
+- On screen, Total Per-diem includes Terminal Allowance. In Excel they are separate columns.
+
+Exchange rates
+- Request uses the latest UN rate (read-only header field).
+- Claim uses the UN rate for each row's date (read-only per row).
+- Claim only: a row's No of days cannot cross a UN rate change date. The user must split the row.
+
+Request documents
+- Approval Attachments are required on Travel Request: at least one file, any file type, multiple files allowed.
+- Each file is at most 4 MB. Above a 20 MB total, the extra files are sent as secure download links instead of email attachments.
+- Approval Attachments are not imported from Excel; the user uploads them again.
+
+Claim documents and scan
+- Required: 1 Travel Request PDF, 1 Travel Cover PDF, 1 Travel Report PDF, at least 1 Voucher. All teams, including HIV.
+- The scan reads all pages of the Cover and the Report (up to 10 pages each).
+- Employee signature on the Report is required for all teams. TU/WR clearance signature is required for EPI only.
+
+Import and submit
+- Import Excel reads the hidden __data sheet, never edited cells.
+- Request imports TR files only. Claim accepts TR (= new claim) and TC (= updated claim).
+- Submissions are emailed to both HR (HR_RECIPIENT) and the traveller, both in To; reply-to is the traveller.
