@@ -1,6 +1,10 @@
 {
-  "fetchedAt": "2026-12-02T09:02:30.647Z",
+  "fetchedAt": "2026-12-16T08:28:57.502Z",
   "rates": [
+    {
+      "rate": 4350,
+      "effectiveDate": "2026-12-15"
+    },
     {
       "rate": 4300,
       "effectiveDate": "2026-12-01"
