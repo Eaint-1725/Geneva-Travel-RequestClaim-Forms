@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { put } from "@vercel/blob";
-import { CLAIM_UPLOADS_PREFIX, MAX_FILE_BYTES, formatBytes, isPdfFile } from "@/lib/travel/claim/documents";
+import { CLAIM_UPLOADS_PREFIX, isPdfFile } from "@/lib/travel/claim/documents";
+import { fileTooLargeMessage, isFileTooLarge } from "@/lib/travel/submission-size";
 
 // Server-upload route for Travel Claim's supporting documents. The browser POSTs the file as
 // multipart form data here; this route uploads it to Blob via put() and returns the blob URL,
@@ -21,11 +22,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
-    if (file.size > MAX_FILE_BYTES) {
-      return NextResponse.json(
-        { error: `"${file.name}" is ${formatBytes(file.size)} — the per-file limit is ${formatBytes(MAX_FILE_BYTES)}.` },
-        { status: 413 },
-      );
+    if (isFileTooLarge(file.size)) {
+      return NextResponse.json({ error: fileTooLargeMessage(file.name, file.size) }, { status: 413 });
     }
     if (pdfOnly && !isPdfFile(file)) {
       return NextResponse.json({ error: `"${file.name}" isn't a PDF — only PDF files are accepted here.` }, { status: 415 });

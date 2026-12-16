@@ -56,3 +56,53 @@ export const MAX_SUBMISSION_LABEL = "20 MB";
 export function submissionTooLargeMessage(totalBytes: number): string {
   return `Your files total ${formatSubmissionMb(totalBytes)}. The limit is ${MAX_SUBMISSION_LABEL}. Please remove, compress or combine some files.`;
 }
+
+/**
+ * Per-file cap, shared by every upload field in both forms, both upload routes and both submit
+ * routes. Uploads go browser -> our API route (multipart) -> Blob, so this must stay under
+ * Vercel's ~4.5 MB serverless request body limit, with headroom for multipart overhead.
+ * Exactly 4 MB is allowed.
+ */
+export const MAX_FILE_BYTES = 4 * BYTES_PER_MB;
+
+export const MAX_FILE_LABEL = "4 MB";
+
+export function isFileTooLarge(sizeBytes: number): boolean {
+  return sizeBytes > MAX_FILE_BYTES;
+}
+
+/** The one per-file message. Size is rounded up, so a file even 1 byte over never reads "4.0 MB".
+ * "upload" is shown when a file is refused at selection or by an upload route; "submit" is
+ * returned by a submit route that finds an oversized file in the form. */
+export function fileTooLargeMessage(fileName: string, sizeBytes: number, when: "upload" | "submit" = "upload"): string {
+  const ending = when === "upload" ? ", so it was not uploaded." : ". Please remove it and submit again.";
+  return `"${fileName}" is ${formatSubmissionMb(sizeBytes)}. The limit is ${MAX_FILE_LABEL} per file${ending}`;
+}
+
+/** Submit routes: one combined message for every file over the per-file limit, or null if none. */
+export function oversizedFilesMessage(files: { name: string; size: number }[]): string | null {
+  const tooBig = files.filter((f) => isFileTooLarge(f.size));
+  return tooBig.length > 0 ? tooBig.map((f) => fileTooLargeMessage(f.name, f.size, "submit")).join(" ") : null;
+}
+
+/**
+ * Splits a selection into the files that may upload and one message per file that may not.
+ * Used by every upload field BEFORE anything is uploaded, so a refused file never reaches Blob,
+ * the file list or the total, and the valid files from the same selection still go through.
+ * `extraCheck` lets a field add its own rule first (Travel Claim's PDF-only fields); it returns
+ * a message to refuse the file, or null to let it continue to the size check.
+ */
+export function partitionUploads<T extends { name: string; size: number }>(
+  picked: T[],
+  extraCheck?: (file: T) => string | null,
+): { accepted: T[]; refused: string[] } {
+  const accepted: T[] = [];
+  const refused: string[] = [];
+  for (const file of picked) {
+    const extra = extraCheck?.(file) ?? null;
+    if (extra) refused.push(extra);
+    else if (isFileTooLarge(file.size)) refused.push(fileTooLargeMessage(file.name, file.size));
+    else accepted.push(file);
+  }
+  return { accepted, refused };
+}

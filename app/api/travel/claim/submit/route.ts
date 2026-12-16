@@ -8,7 +8,7 @@ import { sendGraphEmailWithAttachments, type GraphEmailAttachmentBuffer } from "
 import { formatMmk, ordinal, todayIso } from "@/lib/travel/format";
 import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLabel } from "@/lib/travel/submission-naming";
 import { ALL_DOC_KEYS, DOC_LABELS, type DocKey } from "@/lib/travel/claim/documents";
-import { isOverSubmissionLimit, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
+import { isOverSubmissionLimit, oversizedFilesMessage, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
 import { deleteClaimUploadBlobs } from "@/lib/travel/claim/blob-cleanup";
 import type { DocScanStatus, TravelClaimForm, UploadedFile } from "@/lib/travel/claim/types";
 import {
@@ -182,6 +182,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // declared file sizes, before fetching anything; the real fetched bytes are checked again below.
   // Either way, an over-limit claim returns here: no email is sent and no blob is deleted, so the
   // traveller can remove/compress files and submit again. Mirrors app/api/travel/submit/route.ts.
+  // The 4 MB per-file limit is enforced at selection and by the upload route; checked again here
+  // (declared sizes now, real bytes after fetching) so an oversized file can never be emailed.
+  const oversizedDeclared = oversizedFilesMessage(allDocs.map((d) => d.file));
+  if (oversizedDeclared) {
+    console.warn("[claim-submit] step=fileSizeCheck rejected (declared)");
+    return NextResponse.json({ error: oversizedDeclared }, { status: 413 });
+  }
+
   const declaredTotal = submissionTotalBytes(excelBuffer.byteLength, allDocs.map((d) => d.file.size));
   if (isOverSubmissionLimit(declaredTotal)) {
     console.warn(`[claim-submit] step=sizeCheck rejected declaredBytes=${declaredTotal}`);
@@ -211,8 +219,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // The Excel and every document go to HR as real email attachments -- the 20 MB check above
   // guarantees they fit.
   let attachments: GraphEmailAttachmentBuffer[];
+  let fetchedDocs: GraphEmailAttachmentBuffer[];
   try {
-    const fetchedDocs = await Promise.all(
+    fetchedDocs = await Promise.all(
       allDocs.map(async (doc) => {
         // Blobs are private -- a plain fetch(url) isn't authenticated and would 403. get()
         // reads them server-side using BLOB_READ_WRITE_TOKEN instead.
@@ -239,8 +248,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Couldn't prepare the uploaded documents — please try again" }, { status: 502 });
   }
 
-  // Same 20 MB check with the real bytes actually fetched (the declared sizes come from the
-  // browser). Still before the send, so nothing is emailed and nothing is deleted.
+  // Same 4 MB per-file and 20 MB total checks with the real bytes actually fetched (the declared
+  // sizes come from the browser). Still before the send, so nothing is emailed and nothing is deleted.
+  const oversizedReal = oversizedFilesMessage(fetchedDocs.map((f) => ({ name: f.name, size: f.content.byteLength })));
+  if (oversizedReal) {
+    console.warn("[claim-submit] step=fileSizeCheck rejected (real)");
+    return NextResponse.json({ error: oversizedReal }, { status: 413 });
+  }
   const realTotal = submissionTotalBytes(0, attachments.map((a) => a.content.byteLength));
   if (isOverSubmissionLimit(realTotal)) {
     console.warn(`[claim-submit] step=sizeCheck rejected realBytes=${realTotal}`);

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { deleteRequestBlobs } from "@/lib/travel/request-uploads-client";
-import { MAX_FILE_BYTES, formatBytes } from "@/lib/travel/request-uploads";
+import { formatBytes } from "@/lib/travel/request-uploads";
+import { MAX_FILE_LABEL, partitionUploads } from "@/lib/travel/submission-size";
 import type { UploadedFile } from "@/lib/travel/types";
 import SubmissionSizeNote from "./SubmissionSizeNote";
 
@@ -37,7 +38,8 @@ export default function ApprovalAttachmentsField({
   disabled?: boolean;
   onUploadingChange?: (uploading: boolean) => void;
 }) {
-  const [rejectMsg, setRejectMsg] = useState<string | null>(null);
+  // One message per refused file from the latest selection (several can be refused at once).
+  const [rejectMsgs, setRejectMsgs] = useState<string[]>([]);
   const [pending, setPending] = useState<PendingEntry[]>([]);
 
   // Mirrors the `files` prop so a just-resolved upload can append onto the latest known list
@@ -49,15 +51,9 @@ export default function ApprovalAttachmentsField({
   }, [files]);
 
   async function handleFiles(picked: File[]) {
-    setRejectMsg(null);
-    const accepted: File[] = [];
-    for (const f of picked) {
-      if (f.size > MAX_FILE_BYTES) {
-        setRejectMsg(`"${f.name}" is ${formatBytes(f.size)} — the per-file limit is ${formatBytes(MAX_FILE_BYTES)}.`);
-        continue;
-      }
-      accepted.push(f);
-    }
+    // Refused files never upload and never reach the list or the total; the rest still upload.
+    const { accepted, refused } = partitionUploads(picked);
+    setRejectMsgs(refused);
     if (accepted.length === 0) return;
 
     const entries: PendingEntry[] = accepted.map((f) => ({ id: crypto.randomUUID(), name: f.name, status: "uploading" }));
@@ -116,7 +112,7 @@ export default function ApprovalAttachmentsField({
     <div data-testid="travel-attachments">
       <p className="mb-1 text-sm font-medium text-navy-900">Approval Attachments</p>
       <p className="mb-1 text-[11px] text-gray-500">Any file type, multiple files allowed. Required.</p>
-      <p className="text-[11px] text-gray-500">Per-file limit {formatBytes(MAX_FILE_BYTES)}.</p>
+      <p className="text-[11px] text-gray-500">Per-file limit: {MAX_FILE_LABEL}.</p>
       <div className="mb-1">
         <SubmissionSizeNote totalBytes={submissionBytes} variant="summary" testid="travel-attachments-size" />
       </div>
@@ -130,7 +126,9 @@ export default function ApprovalAttachmentsField({
       >
         <span className="text-gray-500">Drop files here or click to browse</span>
       </Dropzone>
-      {rejectMsg && <p className="mt-1 text-xs text-red-600" data-testid="travel-attachments-reject">{rejectMsg}</p>}
+      {rejectMsgs.map((msg, i) => (
+        <p key={i} className="mt-1 text-xs text-red-600" data-testid="travel-attachments-reject">{msg}</p>
+      ))}
       {uploading.length > 0 && (
         <p className="mt-1 text-xs text-gray-500" data-testid="travel-attachments-uploading">
           Uploading {uploading.map((e) => e.name).join(", ")}…

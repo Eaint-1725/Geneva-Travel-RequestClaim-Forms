@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getDocScanProvider } from "@/lib/travel/claim/document-scan";
 import type { DocScanResult } from "@/lib/travel/claim/document-scan";
-import { MAX_FILE_BYTES, formatBytes, isPdfFile } from "@/lib/travel/claim/documents";
+import { formatBytes, isPdfFile } from "@/lib/travel/claim/documents";
+import { MAX_FILE_BYTES } from "@/lib/travel/submission-size";
 
 // Pre-submit automated scan of the Travel Report PDF (see lib/travel/claim/document-scan) --
 // mirrors scan-cover/route.ts exactly, except it also forwards the claim's already-selected team

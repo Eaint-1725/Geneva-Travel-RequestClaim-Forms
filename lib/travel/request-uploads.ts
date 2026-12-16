@@ -3,14 +3,8 @@
 // constants in lib/travel/claim/documents.ts (kept as a separate module rather than imported --
 // Travel Request must stay buildable/mergeable without the Travel Claim feature branch).
 
-/**
- * Per-file cap: reject at selection, before the file ever reaches the upload route.
- * Uploads go browser -> our API route (multipart) -> Blob, so this must stay under Vercel's
- * ~4.5MB serverless request body limit, with headroom for multipart overhead.
- */
-export const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB
-
-// The 20 MB total (Excel + all files) is shared with Travel Claim: see lib/travel/submission-size.ts.
+// The 4 MB per-file limit and the 20 MB total (Excel + all files) are shared with Travel Claim:
+// see lib/travel/submission-size.ts.
 
 /** Blob storage is a STAGING area only, between upload and submission -- never permanent storage
  * (see request-uploads-cleanup.ts). Shared by the upload route (where the prefix is set) and the

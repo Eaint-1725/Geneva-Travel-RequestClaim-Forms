@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { put } from "@vercel/blob";
-import { MAX_FILE_BYTES, REQUEST_UPLOADS_PREFIX, formatBytes } from "@/lib/travel/request-uploads";
+import { REQUEST_UPLOADS_PREFIX } from "@/lib/travel/request-uploads";
+import { fileTooLargeMessage, isFileTooLarge } from "@/lib/travel/submission-size";
 
 // Server-upload route for Travel Request's Approval Attachments. The browser POSTs the file as
 // multipart form data here; this route uploads it to Blob via put() and returns the blob URL,
@@ -17,11 +18,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
-    if (file.size > MAX_FILE_BYTES) {
-      return NextResponse.json(
-        { error: `"${file.name}" is ${formatBytes(file.size)} — the per-file limit is ${formatBytes(MAX_FILE_BYTES)}.` },
-        { status: 413 },
-      );
+    if (isFileTooLarge(file.size)) {
+      return NextResponse.json({ error: fileTooLargeMessage(file.name, file.size) }, { status: 413 });
     }
 
     const blob = await put(`${REQUEST_UPLOADS_PREFIX}${file.name}`, file, {

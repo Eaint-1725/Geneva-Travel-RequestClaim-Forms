@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { deleteClaimBlobs } from "@/lib/travel/claim/blob-client";
-import { MAX_FILE_BYTES, formatBytes, isPdfFile } from "@/lib/travel/claim/documents";
+import { formatBytes, isPdfFile } from "@/lib/travel/claim/documents";
+import { partitionUploads } from "@/lib/travel/submission-size";
 import type { UploadedFile } from "@/lib/travel/claim/types";
 
 interface PendingEntry {
@@ -48,7 +49,8 @@ export default function ClaimDocumentField({
    * pre-submit scan (see page.tsx); every other field simply omits this prop. */
   onFileAccepted?: (file: File) => void;
 }) {
-  const [rejectMsg, setRejectMsg] = useState<string | null>(null);
+  // One message per refused file from the latest selection (several can be refused at once).
+  const [rejectMsgs, setRejectMsgs] = useState<string[]>([]);
   const [pending, setPending] = useState<PendingEntry[]>([]);
 
   // Mirrors the `files` prop so a just-resolved upload can append onto the latest known list
@@ -60,19 +62,11 @@ export default function ClaimDocumentField({
   }, [files]);
 
   async function handleFiles(picked: File[]) {
-    setRejectMsg(null);
-    const accepted: File[] = [];
-    for (const f of picked) {
-      if (pdfOnly && !isPdfFile(f)) {
-        setRejectMsg(`"${f.name}" isn't a PDF — only PDF files are accepted here.`);
-        continue;
-      }
-      if (f.size > MAX_FILE_BYTES) {
-        setRejectMsg(`"${f.name}" is ${formatBytes(f.size)} — the per-file limit is ${formatBytes(MAX_FILE_BYTES)}.`);
-        continue;
-      }
-      accepted.push(f);
-    }
+    // Refused files never upload and never reach the list or the total; the rest still upload.
+    const { accepted, refused } = partitionUploads(picked, (f) =>
+      pdfOnly && !isPdfFile(f) ? `"${f.name}" isn't a PDF — only PDF files are accepted here.` : null,
+    );
+    setRejectMsgs(refused);
     if (accepted.length === 0) return;
 
     const entries: PendingEntry[] = accepted.map((f) => ({ id: crypto.randomUUID(), name: f.name, status: "uploading" }));
@@ -158,7 +152,9 @@ export default function ClaimDocumentField({
       >
         <span className="text-gray-500">{multiple ? "Drop files here or click to browse" : "Drop a file here or click to browse"}</span>
       </Dropzone>
-      {rejectMsg && <p className="mt-1 text-xs text-red-600" data-testid={`${testid}-reject`}>{rejectMsg}</p>}
+      {rejectMsgs.map((msg, i) => (
+        <p key={i} className="mt-1 text-xs text-red-600" data-testid={`${testid}-reject`}>{msg}</p>
+      ))}
       {uploading.length > 0 && (
         <p className="mt-1 text-xs text-gray-500" data-testid={`${testid}-uploading`}>
           Uploading {uploading.map((e) => e.name).join(", ")}…

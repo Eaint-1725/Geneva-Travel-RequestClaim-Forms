@@ -37,7 +37,7 @@ Request documents
 
 File size limit (both forms)
 - The Excel plus all uploaded files must be 20 MB or less. One shared rule: lib/travel/submission-size.ts.
-- Each file is at most 4 MB (Request and Claim).
+- Each file is at most 4 MB (exactly 4 MB is allowed), in every upload field of both forms (Approval Attachments, Travel Request, Cover, Report, Voucher, optional documents). A file over 4 MB is refused before uploading, with one message per refused file showing its name, its size and the limit; valid files from the same selection still upload. The upload routes and both submit routes check it again.
 - The form adds an allowance for the Excel (100 KB + the signature image). Over 20 MB, Submit is disabled and both the documents section and the Submit area show "Your files total X MB. The limit is 20 MB. Please remove, compress or combine some files."
 - The server checks again with the real Excel and file sizes before sending. If it's over, it returns that message (HTTP 413), sends no email and deletes no files.
 - Every file is a real email attachment. Never send files as links: uploads are private and deleted after sending, so HR could not open them.

@@ -24,14 +24,12 @@ import {
 import { validateClaimForm } from "@/lib/travel/claim/validation";
 import {
   DOC_LABELS,
-  MAX_FILE_BYTES,
   OPTIONAL_DOC_KEYS,
-  formatBytes,
   totalDocumentBytes,
   type OptionalDocKey,
 } from "@/lib/travel/claim/documents";
 import { formatDateLong, formatMmk, formatUsd } from "@/lib/travel/format";
-import { estimateExcelBytes, isOverSubmissionLimit } from "@/lib/travel/submission-size";
+import { MAX_FILE_LABEL, estimateExcelBytes, isOverSubmissionLimit } from "@/lib/travel/submission-size";
 import { TEAMS } from "@/lib/travel/rates";
 import {
   makeEmptyTrip,
@@ -654,7 +652,7 @@ export default function TravelClaimPage() {
 
       <div className="mb-4 rounded-lg border border-gray-200 bg-white p-5" data-testid="travel-claim-documents-card">
         <h2 className="mb-1 text-sm font-semibold text-navy-900">Supporting documents</h2>
-        <p className="text-sm text-gray-500">Per-file limit {formatBytes(MAX_FILE_BYTES)}.</p>
+        <p className="text-sm text-gray-500">Per-file limit: {MAX_FILE_LABEL}.</p>
         <div className="mb-3">
           <SubmissionSizeNote totalBytes={submissionBytes} variant="summary" testid="travel-claim-documents-size" />
         </div>
