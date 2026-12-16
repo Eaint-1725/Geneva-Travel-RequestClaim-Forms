@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { calcRow, composeTravellerCapacity } from "../calc";
 import { getApproverBlock } from "../approvers";
+import { teamUsesNotes } from "../team-rules";
 import { embedJsonSheet } from "../excel-embed";
 import type { Row } from "../types";
 import type { UnRate } from "../un-rates";
@@ -304,13 +305,13 @@ export async function buildTravelClaimWorkbook(form: TravelClaimForm, unRates: U
     cell.border = THIN_BORDER;
   }
 
-  // Notes block (MAL or HIV team only) -- one merged, wrapped row per line, centered under
+  // Notes block (MAL, HIV and HSS -- see teamUsesNotes) -- one merged, wrapped row per line, centered under
   // columns F:K, so long lines never spill into other cells.
   const NOTES_START_COL = 6;
   const NOTES_END_COL = 11;
   const NOTES_MERGED_WIDTH_CHARS = 90; // approx chars that fit across the merged F:K span
   const DEFAULT_ROW_HEIGHT = 15;
-  if ((form.header.team === "MAL" || form.header.team === "HIV") && form.header.notes.trim() !== "") {
+  if (teamUsesNotes(form.header.team) && (form.header.notes ?? "").trim() !== "") {
     row = grandRow + 1; // immediately below the Grand Total row, no gap
     for (const line of form.header.notes.split(/\r?\n/)) {
       ws.mergeCells(row, NOTES_START_COL, row, NOTES_END_COL);

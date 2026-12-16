@@ -31,6 +31,7 @@ import {
 import { formatDateLong, formatMmk, formatUsd } from "@/lib/travel/format";
 import { MAX_FILE_LABEL, estimateExcelBytes, isOverSubmissionLimit } from "@/lib/travel/submission-size";
 import { TEAMS } from "@/lib/travel/rates";
+import { teamUsesNotes } from "@/lib/travel/team-rules";
 import {
   makeEmptyTrip,
   type ImportedFormResult,
@@ -396,7 +397,7 @@ export default function TravelClaimPage() {
   // import route, which accepts both and reports which one via result.sourceDocType). Only the
   // fields the spec calls out get overwritten -- signature/email/documents are left exactly as
   // they were, since the user redoes those regardless of what's imported. Setting `team` here
-  // drives the MAL/HIV Notes requirement and the approver block exactly as a manual Team selection
+  // drives the MAL/HIV/HSS Notes requirement and the approver block exactly as a manual Team selection
   // would -- both are already reactively derived from header state elsewhere in this file, so
   // nothing else needs wiring. Each row's exchange rate is never part of the imported data either
   // way -- it's always derived live from
@@ -417,7 +418,9 @@ export default function TravelClaimPage() {
       name: result.header.name,
       position: result.header.position,
       dutyStation: result.header.dutyStation,
-      notes: result.header.notes,
+      // An older Excel (e.g. from before HSS needed Notes) may have no notes -- start empty so
+      // the form asks for it instead of failing.
+      notes: result.header.notes ?? "",
     }));
     setTrips(result.trips.length > 0 ? result.trips : [makeEmptyTrip()]);
     const fromRequest = result.sourceDocType === "TR";
@@ -591,7 +594,7 @@ export default function TravelClaimPage() {
           </button>
         </p>
 
-        {(header.team === "MAL" || header.team === "HIV") && (
+        {teamUsesNotes(header.team) && (
           <div className="mt-3">
             <Field label="Notes" error={showErrors ? errors["header.notes"] : undefined} width="w-full">
               <textarea

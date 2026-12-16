@@ -7,6 +7,7 @@ import { calcGrandTotal } from "@/lib/travel/calc";
 import { REQUEST_EXCEL_STORAGE_KEY, downloadRequestExcel, type StoredRequestExcel } from "@/lib/travel/excel-download";
 import { formatDateLong, formatMmk, formatUsd, todayIso } from "@/lib/travel/format";
 import { TEAMS } from "@/lib/travel/rates";
+import { teamUsesNotes } from "@/lib/travel/team-rules";
 import {
   makeEmptyTrip,
   type ImportedFormResult,
@@ -190,7 +191,9 @@ export default function TravelRequestPage() {
       name: result.header.name,
       position: result.header.position,
       dutyStation: result.header.dutyStation,
-      notes: result.header.notes,
+      // An older Excel (e.g. from before HSS needed Notes) may have no notes -- start empty so
+      // the form asks for it instead of failing.
+      notes: result.header.notes ?? "",
     }));
     setTrips(result.trips.length > 0 ? result.trips : [makeEmptyTrip()]);
     setSubmitMeta({ type: "updated", number: result.submissionNumber, note: "" });
@@ -344,7 +347,7 @@ export default function TravelRequestPage() {
           </p>
         )}
 
-        {(header.team === "MAL" || header.team === "HIV") && (
+        {teamUsesNotes(header.team) && (
           <div className="mt-3">
             <Field label="Notes" error={showErrors ? errors["header.notes"] : undefined} width="w-full">
               <textarea

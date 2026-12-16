@@ -16,7 +16,18 @@ Travel Request / Travel Claim work is tracked as issues in the HRMS project (the
 Header
 - Submission date is locked to today in both forms (the server sets it again on submit).
 - Name, Position and Duty Station are typed manually. Team is a dropdown.
-- Notes show, and are required, only for MAL and HIV.
+- Notes show, are required, and are printed in the Excel only for MAL, HIV and HSS.
+- If an imported Excel has no Notes (older files), the form starts with Notes empty and asks for it.
+
+HIV = HSS
+- HSS follows every HIV rule, in both forms and on the server: Notes shown and required, Notes in the Excel, and the HIV signature block.
+- One shared rule: followsHivRules() in lib/travel/team-rules.ts. Never compare a team to "HIV" directly.
+- The team still shows as "HSS" in the form, Excel, file name and email. Never rewrite it to HIV.
+- HIV/HSS Excel signature block (approver column, both forms), exactly:
+  ……………………………….
+  Medical Officer
+  Dr Nabeel Mangadan Konath
+- Other teams keep their own blocks: MAL = Dr. Deyer Gopinath / Medical Officer / Malaria Team; EPI = Team Leader (WHO - EPI); all others = Team Leader.
 
 Trip rows
 - Travel Request trip dates: today or later. Travel Claim trip dates: on or before the submission date.

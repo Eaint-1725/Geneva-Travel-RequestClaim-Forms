@@ -2,6 +2,7 @@ import { checkRowDaySpanBoundary, rowFieldKey, validateRow } from "../validation
 import { isRateOutdatedForDate, latestRate, type UnRate } from "../un-rates";
 import { formatDateLong } from "../format";
 import { resolveRowRate } from "./rate";
+import { teamUsesNotes } from "../team-rules";
 import type { TravelClaimForm } from "./types";
 
 export interface ValidationResult {
@@ -43,7 +44,7 @@ export function validateClaimForm(form: TravelClaimForm, unRates: UnRate[], rate
   if (!header.email.trim()) errors["header.email"] = "Email is required";
   else if (!EMAIL_RE.test(header.email.trim())) errors["header.email"] = "Enter a valid email address";
 
-  if ((header.team === "MAL" || header.team === "HIV") && !header.notes.trim()) errors["header.notes"] = "Notes is required";
+  if (teamUsesNotes(header.team) && !(header.notes ?? "").trim()) errors["header.notes"] = "Notes is required";
 
   if (documents.travelRequest.length > 1) errors["documents.travelRequest"] = "Only one Travel Request file is allowed";
   else if (documents.travelRequest.length === 0) errors["documents.travelRequest"] = "Attach the Travel Request PDF";

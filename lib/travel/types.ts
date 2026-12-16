@@ -8,7 +8,7 @@ export interface TravelRequestHeader {
   position: string;
   dutyStation: string;
   exchangeRate: number | null;
-  /** Free-text notes, only shown in the UI and exported to Excel when team is "MAL" or "HIV". */
+  /** Free-text notes, only shown in the UI and exported to Excel for MAL, HIV and HSS (see teamUsesNotes). */
   notes: string;
   /** Traveller's own email (personal Gmail expected) — used as Reply-To on the HR notification. */
   email: string;

@@ -12,7 +12,7 @@ export interface TravelClaimHeader {
   name: string;
   position: string;
   dutyStation: string;
-  /** Free-text notes, only shown in the UI and exported to Excel when team === "MAL". */
+  /** Free-text notes, only shown in the UI and exported to Excel for MAL, HIV and HSS (see teamUsesNotes). */
   notes: string;
   /** Traveller's own email -- used as Reply-To on the HR notification, same role as the request's header.email. */
   email: string;
