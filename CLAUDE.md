@@ -62,5 +62,6 @@ Claim documents and scan
 Import and submit
 - Import Excel reads the hidden __data sheet, never edited cells.
 - Request imports TR files only. Claim accepts TR (= new claim) and TC (= updated claim).
+- After Import Excel, the submit dialog is locked: Submission type (TR into Request = Updated, TC into Claim = Updated, TR into Claim = New) and the submission number, taken from the imported file name. The number dropdown is disabled, still shows the number, and says "Set from the imported file." The lock stays when the dialog is closed and reopened. Clear unlocks both and empties them; a second import uses the new file's number. Without an import the dialog is unlocked.
 - Submissions are emailed to both HR (HR_RECIPIENT) and the traveller, both in To; reply-to is the traveller.
 - Air travel in the email subject (both forms, new and updated): if any row in any trip has Mode of Travel = Air, the subject starts with the airplane emoji and one space, once, e.g. "✈️ [UPDATED] HSS - TEST - TC - December 2026 - Submission 1". With no Air row the subject is unchanged. The server decides it from the submitted trip rows with hasAirTravel() in lib/travel/submission-naming.ts. Write the emoji in code as "\u2708\uFE0F". Never add it to the Excel file name: Import Excel matches the exact file name.

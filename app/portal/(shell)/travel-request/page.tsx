@@ -172,6 +172,9 @@ export default function TravelRequestPage() {
     setSignature(null);
     setAttachments([]);
     setImportedFileName(null);
+    // Unlocks the dialog and clears the imported type/number, so a fresh entry starts empty
+    // (same as Travel Claim's Clear).
+    setSubmitMeta(makeEmptySubmitMeta());
     setInteracted(false);
     setApiError(null);
     setNotice(null);
@@ -459,6 +462,7 @@ export default function TravelRequestPage() {
         onConfirm={() => void handleConfirmSend()}
         busy={busy}
         lockedTo={importedFileName !== null ? "updated" : undefined}
+        numberLocked={importedFileName !== null}
       />
 
       <ImportExcelDialog<TravelRequestImportPayload["header"]>

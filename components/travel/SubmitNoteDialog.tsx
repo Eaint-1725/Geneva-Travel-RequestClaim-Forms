@@ -42,6 +42,7 @@ export default function SubmitNoteDialog({
   kind = "request",
   lockedTo,
   lockedReason,
+  numberLocked = false,
 }: {
   open: boolean;
   meta: SubmissionMeta;
@@ -59,6 +60,9 @@ export default function SubmitNoteDialog({
   /** Reason line shown under the locked options; falls back to a generic "must be sent as an
    * update" message (matching lockedTo="updated") when omitted. */
   lockedReason?: string;
+  /** Set when the form was populated via Import Excel -- the submission number comes from the
+   * imported file name and is shown but can't be changed (all three import cases). */
+  numberLocked?: boolean;
 }) {
   if (!open) return null;
 
@@ -115,9 +119,13 @@ export default function SubmitNoteDialog({
         <label className="mb-3 block text-sm">
           <span className="mb-0.5 block text-[11px] text-gray-500">Submission number</span>
           <select
-            className={inputCls}
+            className={`${inputCls} ${numberLocked ? "cursor-not-allowed bg-gray-100 font-medium text-navy-900" : ""}`}
             value={meta.number ?? ""}
-            onChange={(e) => onChange({ ...meta, number: e.target.value ? Number(e.target.value) : null })}
+            disabled={numberLocked}
+            onChange={(e) => {
+              if (numberLocked) return;
+              onChange({ ...meta, number: e.target.value ? Number(e.target.value) : null });
+            }}
             data-testid="travel-submit-dialog-number"
           >
             <option value="">— select —</option>
@@ -125,6 +133,11 @@ export default function SubmitNoteDialog({
               <option key={n} value={n}>{ordinal(n)} time</option>
             ))}
           </select>
+          {numberLocked && (
+            <span className="mt-0.5 block text-[11px] text-gray-500" data-testid="travel-submit-dialog-number-locked-note">
+              Set from the imported file.
+            </span>
+          )}
         </label>
 
         <label className="mb-1 block text-sm">

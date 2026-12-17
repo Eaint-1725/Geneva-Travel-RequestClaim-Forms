@@ -852,6 +852,7 @@ export default function TravelClaimPage() {
         kind="claim"
         lockedTo={importedLockedTo}
         lockedReason={importedLockedReason}
+        numberLocked={importedFileName !== null}
       />
 
       <ImportExcelDialog<TravelClaimImportPayload["header"]>
