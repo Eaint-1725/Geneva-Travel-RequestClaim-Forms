@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { list, del, type ListBlobResultBlob } from "@vercel/blob";
 import { REQUEST_UPLOADS_PREFIX } from "@/lib/travel/request-uploads";
 import { CLAIM_UPLOADS_PREFIX } from "@/lib/travel/claim/documents";
+import { errorSummary } from "@/lib/safe-log";
 
 // Safety net for orphaned uploads: a user who uploads a file (Approval Attachments or claim
 // documents) and then closes the tab, refreshes, or crashes before submitting leaves that blob in
@@ -44,7 +45,7 @@ async function sweepPrefix(prefix: string): Promise<PrefixResult> {
           result.deletedBytes += blob.size;
         } catch (e) {
           result.errorCount += 1;
-          console.error(`[cleanup-blobs] delete failed for ${blob.pathname}`, e);
+          console.error(`[cleanup-blobs] delete failed for a blob in ${prefix} (${blob.size} bytes): ${errorSummary(e)}`);
         }
       }),
     );

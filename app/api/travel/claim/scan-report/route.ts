@@ -3,6 +3,7 @@ import { getDocScanProvider } from "@/lib/travel/claim/document-scan";
 import type { DocScanResult } from "@/lib/travel/claim/document-scan";
 import { formatBytes, isPdfFile } from "@/lib/travel/claim/documents";
 import { MAX_FILE_BYTES } from "@/lib/travel/submission-size";
+import { errorSummary } from "@/lib/safe-log";
 
 // Pre-submit automated scan of the Travel Report PDF (see lib/travel/claim/document-scan) --
 // mirrors scan-cover/route.ts exactly, except it also forwards the claim's already-selected team
@@ -51,7 +52,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     return NextResponse.json(result);
   } catch (e) {
-    console.error("[scan-report] provider error", e instanceof Error ? `${e.message}\n${e.stack}` : e);
+    console.error(`[scan-report] provider error ${errorSummary(e)}`);
     const graceful: DocScanResult = {
       checks: [
         {

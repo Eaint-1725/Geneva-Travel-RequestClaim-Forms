@@ -1,5 +1,6 @@
 import { del } from "@vercel/blob";
 import { CLAIM_UPLOADS_PREFIX } from "./documents";
+import { errorSummary } from "@/lib/safe-log";
 
 // Every blob-deletion path in the app (the /blob-delete route, hit on remove/replace, and the
 // post-submit cleanup in submit/route.ts) funnels through this file, so the "our own store +
@@ -56,16 +57,16 @@ export function isClaimUploadBlobUrl(url: string): boolean {
 export async function deleteClaimUploadBlobs(urls: string[]): Promise<string[]> {
   const deleted: string[] = [];
   await Promise.all(
-    urls.map(async (url) => {
+    urls.map(async (url, i) => {
       if (!isClaimUploadBlobUrl(url)) {
-        console.error(`[claim-blob-cleanup] refused to delete a non-claim-upload URL: ${url}`);
+        console.error(`[claim-blob-cleanup] refused to delete file ${i + 1}: its URL is outside the upload folder`);
         return;
       }
       try {
         await del(url);
         deleted.push(url);
       } catch (e) {
-        console.error(`[claim-blob-cleanup] delete failed for ${url}`, e);
+        console.error(`[claim-blob-cleanup] delete failed for file ${i + 1}: ${errorSummary(e)}`);
       }
     }),
   );

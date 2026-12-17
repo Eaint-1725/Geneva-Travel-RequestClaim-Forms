@@ -335,10 +335,11 @@ async function requestScan(
 
   const result = parseModelJson(response.output_text);
   if (!result) {
-    // TEMP DIAGNOSTIC -- remove once the report path is confirmed working. This is the silent
-    // degrade path: no exception is thrown here, so the route's try/catch never sees it either.
+    // This is the silent degrade path: no exception is thrown here, so the route's try/catch never
+    // sees it either. Only the length is logged: the model's text quotes the scanned document
+    // (names, places), which must not go into the logs.
     console.error(
-      `[doc-scan] parseModelJson returned null -- status=${response.status} output_text(len=${response.output_text?.length ?? 0})=${JSON.stringify(response.output_text?.slice(0, 500))}`,
+      `[doc-scan] parseModelJson returned null -- status=${response.status} output_text length=${response.output_text?.length ?? 0}`,
     );
   }
   return result;

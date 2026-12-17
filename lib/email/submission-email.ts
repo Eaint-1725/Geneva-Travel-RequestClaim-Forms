@@ -214,7 +214,7 @@ async function prepareReplyDraft(
 
     start = Date.now();
     uploading = true;
-    for (const file of p.attachments) await attachFileToMessage(token, sender, draftId, file, limit);
+    for (const [i, file] of p.attachments.entries()) await attachFileToMessage(token, sender, draftId, file, i + 1, limit);
     t.replyUploadMs = Date.now() - start;
     return { ok: true, draftId };
   } catch (e) {

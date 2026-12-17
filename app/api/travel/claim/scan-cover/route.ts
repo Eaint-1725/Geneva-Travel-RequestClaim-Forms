@@ -3,6 +3,7 @@ import { getDocScanProvider } from "@/lib/travel/claim/document-scan";
 import type { DocScanResult } from "@/lib/travel/claim/document-scan";
 import { formatBytes, isPdfFile } from "@/lib/travel/claim/documents";
 import { MAX_FILE_BYTES } from "@/lib/travel/submission-size";
+import { errorSummary } from "@/lib/safe-log";
 
 // Pre-submit automated scan of the Travel Cover PDF (see lib/travel/claim/document-scan). The
 // browser already holds the File client-side (see ClaimDocumentField's onFileAccepted, which now
@@ -41,7 +42,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const result = await getDocScanProvider().scanTravelCover(buffer, file.type || "application/pdf");
     return NextResponse.json(result);
   } catch (e) {
-    console.error("[scan-cover] provider error", e);
+    console.error(`[scan-cover] provider error ${errorSummary(e)}`);
     const graceful: DocScanResult = {
       checks: [
         {

@@ -1,6 +1,8 @@
 // Sends mail through Microsoft Graph (app-only, client-credentials flow) as the HR mailbox.
 // No SMTP and no third-party email API -- the app registration + client secret carry the auth.
 
+import { graphErrorDetail } from "@/lib/safe-log";
+
 const FETCH_TIMEOUT_MS = 10_000;
 
 function requireEnv(name: string): string {
@@ -47,7 +49,7 @@ export async function getGraphAccessToken(): Promise<string> {
   console.log(`[graph:token] status=${res.status} ok=${res.ok}`);
 
   if (!res.ok) {
-    throw new Error(`Graph token request failed (${res.status}): ${await res.text()}`);
+    throw new Error(`Graph token request failed (${res.status}): ${await graphErrorDetail(res)}`);
   }
 
   // Unlike sendMail, the token endpoint always returns a JSON body on 200 -- but guard the
@@ -114,7 +116,7 @@ export async function sendGraphEmail(params: SendGraphEmailParams): Promise<void
   console.log(`[graph:sendMail] status=${res.status} ok=${res.ok}`);
 
   if (!res.ok) {
-    throw new Error(`Graph sendMail failed (${res.status}): ${await res.text()}`);
+    throw new Error(`Graph sendMail failed (${res.status}): ${await graphErrorDetail(res)}`);
   }
 }
 
@@ -183,7 +185,7 @@ async function createDraftMessage(
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   console.log(`[graph:createDraft] status=${res.status} ok=${res.ok}`);
-  if (!res.ok) throw new Error(`Graph create draft failed (${res.status}): ${await res.text()}`);
+  if (!res.ok) throw new Error(`Graph create draft failed (${res.status}): ${await graphErrorDetail(res)}`);
   const data = (await res.json()) as { id: string };
   return data.id;
 }
@@ -193,6 +195,7 @@ async function attachSmallFile(
   sender: string,
   messageId: string,
   file: GraphEmailAttachmentBuffer,
+  fileNo: number,
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(
@@ -209,8 +212,8 @@ async function attachSmallFile(
       signal: withTimeout(FETCH_TIMEOUT_MS, signal),
     },
   );
-  console.log(`[graph:attachSmall] name=${file.name} status=${res.status} ok=${res.ok}`);
-  if (!res.ok) throw new Error(`Graph attach "${file.name}" failed (${res.status}): ${await res.text()}`);
+  console.log(`[graph:attachSmall] file=${fileNo} bytes=${file.content.byteLength} status=${res.status} ok=${res.ok}`);
+  if (!res.ok) throw new Error(`Graph attach file ${fileNo} (${file.content.byteLength} bytes) failed (${res.status}): ${await graphErrorDetail(res)}`);
 }
 
 async function attachLargeFile(
@@ -218,6 +221,7 @@ async function attachLargeFile(
   sender: string,
   messageId: string,
   file: GraphEmailAttachmentBuffer,
+  fileNo: number,
   signal?: AbortSignal,
 ): Promise<void> {
   const sessionRes = await fetch(
@@ -236,9 +240,9 @@ async function attachLargeFile(
       signal: withTimeout(FETCH_TIMEOUT_MS, signal),
     },
   );
-  console.log(`[graph:uploadSession] name=${file.name} status=${sessionRes.status} ok=${sessionRes.ok}`);
+  console.log(`[graph:uploadSession] file=${fileNo} bytes=${file.content.byteLength} status=${sessionRes.status} ok=${sessionRes.ok}`);
   if (!sessionRes.ok) {
-    throw new Error(`Graph create upload session for "${file.name}" failed (${sessionRes.status}): ${await sessionRes.text()}`);
+    throw new Error(`Graph create upload session for file ${fileNo} (${file.content.byteLength} bytes) failed (${sessionRes.status}): ${await graphErrorDetail(sessionRes)}`);
   }
   const { uploadUrl } = (await sessionRes.json()) as { uploadUrl: string };
 
@@ -261,7 +265,7 @@ async function attachLargeFile(
       signal: withTimeout(FETCH_TIMEOUT_MS, signal),
     });
     if (!putRes.ok) {
-      throw new Error(`Graph upload chunk for "${file.name}" (bytes ${start}-${end - 1}) failed (${putRes.status}): ${await putRes.text()}`);
+      throw new Error(`Graph upload chunk for file ${fileNo} (bytes ${start}-${end - 1} of ${total}) failed (${putRes.status}): ${await graphErrorDetail(putRes)}`);
     }
   }
 }
@@ -278,23 +282,25 @@ export async function sendDraftMessage(accessToken: string, sender: string, mess
   // Same discipline as sendGraphEmail: /send returns 202 with an empty body on success --
   // status is the only signal, never parse a body on this path.
   console.log(`[graph:send] status=${res.status} ok=${res.ok}`);
-  if (!res.ok) throw new GraphHttpError(`Graph send failed (${res.status}): ${await res.text()}`, res.status);
+  if (!res.ok) throw new GraphHttpError(`Graph send failed (${res.status}): ${await graphErrorDetail(res)}`, res.status);
 }
 
 /** Attaches one file to an existing message (draft): inline when small, upload session when large.
- * `signal` (optional) stops the upload, including a request in progress. */
+ * `fileNo` (1-based) is what the logs show -- never the file name, which can contain the
+ * traveller's name. `signal` (optional) stops the upload, including a request in progress. */
 export async function attachFileToMessage(
   accessToken: string,
   sender: string,
   messageId: string,
   file: GraphEmailAttachmentBuffer,
+  fileNo: number,
   signal?: AbortSignal,
 ): Promise<void> {
   signal?.throwIfAborted();
   if (file.content.byteLength < SIMPLE_ATTACHMENT_MAX_BYTES) {
-    await attachSmallFile(accessToken, sender, messageId, file, signal);
+    await attachSmallFile(accessToken, sender, messageId, file, fileNo, signal);
   } else {
-    await attachLargeFile(accessToken, sender, messageId, file, signal);
+    await attachLargeFile(accessToken, sender, messageId, file, fileNo, signal);
   }
 }
 
@@ -332,8 +338,8 @@ export async function sendNewEmailWithAttachments(
   const messageId = await createDraftMessage(accessToken, sender, params);
   if (timings) timings.draftMs = Date.now() - t;
   t = Date.now();
-  for (const file of params.attachments) {
-    await attachFileToMessage(accessToken, sender, messageId, file);
+  for (const [i, file] of params.attachments.entries()) {
+    await attachFileToMessage(accessToken, sender, messageId, file, i + 1);
   }
   if (timings) timings.uploadMs = Date.now() - t;
   t = Date.now();

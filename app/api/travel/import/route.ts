@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { errorSummary } from "@/lib/safe-log";
 import ExcelJS from "exceljs";
 import { parseSubmissionFileName } from "@/lib/travel/submission-naming";
 import { readJsonSheet } from "@/lib/travel/excel-embed";
@@ -53,7 +54,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // @ts-expect-error -- see comment above; buffer is a genuine Node Buffer at runtime.
     await wb.xlsx.load(buffer);
   } catch (e) {
-    console.error("[travel-import] step=load error", e);
+    console.error(`[travel-import] step=load error ${errorSummary(e)}`);
     return NextResponse.json({ error: CORRUPT_FILE_ERROR }, { status: 400 });
   }
 

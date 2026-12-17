@@ -11,6 +11,7 @@ import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLa
 import { ALL_DOC_KEYS, DOC_LABELS, type DocKey } from "@/lib/travel/claim/documents";
 import { isOverSubmissionLimit, oversizedFilesMessage, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
 import { deleteClaimUploadBlobs } from "@/lib/travel/claim/blob-cleanup";
+import { errorSummary } from "@/lib/safe-log";
 import type { DocScanStatus, TravelClaimForm, UploadedFile } from "@/lib/travel/claim/types";
 import {
   SUBMISSION_NOTE_MAX_LENGTH,
@@ -228,12 +229,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let fetchedDocs: GraphEmailAttachmentBuffer[];
   try {
     fetchedDocs = await Promise.all(
-      allDocs.map(async (doc) => {
+      allDocs.map(async (doc, i) => {
         // Blobs are private -- a plain fetch(url) isn't authenticated and would 403. get()
         // reads them server-side using BLOB_READ_WRITE_TOKEN instead.
         const result = await get(doc.file.url, { access: "private" });
         if (!result || result.statusCode !== 200) {
-          throw new Error(`Fetching "${doc.file.name}" from Blob failed`);
+          throw new Error(`Fetching file ${i + 1} from Blob failed (status ${result?.statusCode ?? "none"})`);
         }
         const arrayBuffer = await new Response(result.stream).arrayBuffer();
         return {
@@ -250,7 +251,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     attachments = [...fetchedDocs.slice(0, insertAt), excelAttachment, ...fetchedDocs.slice(insertAt)];
     console.log(`[claim-submit] step=fetchBlobs ok count=${fetchedDocs.length}`);
   } catch (e) {
-    console.error("[claim-submit] step=fetchBlobs error", e);
+    console.error(`[claim-submit] step=fetchBlobs error ${errorSummary(e)}`);
     return NextResponse.json({ error: "Couldn't prepare the uploaded documents — please try again" }, { status: 502 });
   }
 
@@ -284,7 +285,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     });
     console.log(`[claim-submit] step=sendMail ok mode=${sent.mode}${sent.mode === "new" ? ` reason=${sent.reason}` : ""}`);
   } catch (e) {
-    console.error("[claim-submit] step=sendMail error", e);
+    console.error(`[claim-submit] step=sendMail error ${errorSummary(e)}`);
     if (e instanceof ReplySendError && e.unclear) {
       // The reply may have gone out -- don't invite a blind retry that could email HR twice.
       return NextResponse.json({ error: UNCLEAR_SEND_MESSAGE }, { status: 502 });
@@ -304,7 +305,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const deleted = await deleteClaimUploadBlobs(allDocs.map((d) => d.file.url));
     console.log(`[claim-submit] step=cleanupBlobs ok deleted=${deleted.length}/${allDocs.length}`);
   } catch (e) {
-    console.error("[claim-submit] step=cleanupBlobs error (non-fatal, email already sent)", e);
+    console.error(`[claim-submit] step=cleanupBlobs error (non-fatal, email already sent) ${errorSummary(e)}`);
   }
 
   // Same buffer that was just attached to the HR email -- returned here so the traveller's own

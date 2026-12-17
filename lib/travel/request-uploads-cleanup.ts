@@ -1,5 +1,6 @@
 import { del } from "@vercel/blob";
 import { REQUEST_UPLOADS_PREFIX } from "./request-uploads";
+import { errorSummary } from "@/lib/safe-log";
 
 // Every blob-deletion path for Approval Attachments (the /blob-delete route, hit on remove, and
 // the post-submit cleanup in app/api/travel/submit/route.ts) funnels through this file, so the
@@ -58,16 +59,16 @@ export function isRequestUploadBlobUrl(url: string): boolean {
 export async function deleteRequestUploadBlobs(urls: string[]): Promise<string[]> {
   const deleted: string[] = [];
   await Promise.all(
-    urls.map(async (url) => {
+    urls.map(async (url, i) => {
       if (!isRequestUploadBlobUrl(url)) {
-        console.error(`[request-blob-cleanup] refused to delete a non-request-upload URL: ${url}`);
+        console.error(`[request-blob-cleanup] refused to delete file ${i + 1}: its URL is outside the upload folder`);
         return;
       }
       try {
         await del(url);
         deleted.push(url);
       } catch (e) {
-        console.error(`[request-blob-cleanup] delete failed for ${url}`, e);
+        console.error(`[request-blob-cleanup] delete failed for file ${i + 1}: ${errorSummary(e)}`);
       }
     }),
   );

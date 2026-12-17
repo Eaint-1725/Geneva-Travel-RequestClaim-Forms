@@ -9,6 +9,7 @@ import { formatMmk, ordinal, todayIso } from "@/lib/travel/format";
 import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLabel, hasAirTravel } from "@/lib/travel/submission-naming";
 import { isOverSubmissionLimit, oversizedFilesMessage, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
 import { deleteRequestUploadBlobs } from "@/lib/travel/request-uploads-cleanup";
+import { errorSummary } from "@/lib/safe-log";
 import {
   SUBMISSION_NOTE_MAX_LENGTH,
   SUBMISSION_NUMBER_MAX,
@@ -159,12 +160,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let fetchedFiles: GraphEmailAttachmentBuffer[];
   try {
     fetchedFiles = await Promise.all(
-      form.attachments.map(async (file) => {
+      form.attachments.map(async (file, i) => {
         // Blobs are private -- a plain fetch(url) isn't authenticated and would 403. get()
         // reads them server-side using BLOB_READ_WRITE_TOKEN instead.
         const result = await get(file.url, { access: "private" });
         if (!result || result.statusCode !== 200) {
-          throw new Error(`Fetching "${file.name}" from Blob failed`);
+          throw new Error(`Fetching file ${i + 1} from Blob failed (status ${result?.statusCode ?? "none"})`);
         }
         const arrayBuffer = await new Response(result.stream).arrayBuffer();
         return {
@@ -178,7 +179,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     attachments = [excelAttachment, ...fetchedFiles];
     console.log(`[travel-submit] step=fetchBlobs ok count=${fetchedFiles.length}`);
   } catch (e) {
-    console.error("[travel-submit] step=fetchBlobs error", e);
+    console.error(`[travel-submit] step=fetchBlobs error ${errorSummary(e)}`);
     return NextResponse.json({ error: "Couldn't prepare the uploaded attachments — please try again" }, { status: 502 });
   }
 
@@ -212,7 +213,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     });
     console.log(`[travel-submit] step=sendMail ok mode=${sent.mode}${sent.mode === "new" ? ` reason=${sent.reason}` : ""}`);
   } catch (e) {
-    console.error("[travel-submit] step=sendMail error", e);
+    console.error(`[travel-submit] step=sendMail error ${errorSummary(e)}`);
     if (e instanceof ReplySendError && e.unclear) {
       // The reply may have gone out -- don't invite a blind retry that could email HR twice.
       return NextResponse.json({ error: UNCLEAR_SEND_MESSAGE }, { status: 502 });
@@ -238,7 +239,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     });
     console.log("[travel-submit] step=addSubmission ok");
   } catch (e) {
-    console.error("[travel-submit] step=addSubmission error (non-fatal, email already sent)", e);
+    console.error(`[travel-submit] step=addSubmission error (non-fatal, email already sent) ${errorSummary(e)}`);
   }
 
   // Blob is a STAGING area only, between upload and submission -- these are HR approval
@@ -251,7 +252,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const deleted = await deleteRequestUploadBlobs(form.attachments.map((f) => f.url));
     console.log(`[travel-submit] step=cleanupBlobs ok deleted=${deleted.length}/${form.attachments.length}`);
   } catch (e) {
-    console.error("[travel-submit] step=cleanupBlobs error (non-fatal, email already sent)", e);
+    console.error(`[travel-submit] step=cleanupBlobs error (non-fatal, email already sent) ${errorSummary(e)}`);
   }
 
   // Same buffer that was just attached to the HR email -- returned here so the traveller's own
