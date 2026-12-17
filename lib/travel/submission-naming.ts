@@ -3,6 +3,7 @@
 // rolling the same string format.
 
 import { formatMonthLong } from "./format";
+import type { Trip } from "./types";
 
 export type SubmissionDocType = "TR" | "TC";
 
@@ -12,10 +13,23 @@ export function buildSubmissionLabel(team: string, name: string, docType: Submis
   return `${team} - ${name} - ${docType} - ${formatMonthLong(month)} - Submission ${submissionNumber}`;
 }
 
+/** Airplane emoji + one space, put in front of the email subject when any row travels by Air.
+ * Written as escapes so a file-encoding change on Windows can't break it. */
+const AIR_SUBJECT_PREFIX = "\u2708\uFE0F ";
+
+/** True when any row in any trip has Mode of Travel = Air. Shared by both forms' submit routes,
+ * which call it on the submitted trip rows. */
+export function hasAirTravel(trips: ReadonlyArray<Pick<Trip, "rows">>): boolean {
+  return trips.some((trip) => trip.rows.some((row) => row.mode === "Air"));
+}
+
 /** Prefixes "[UPDATED] " for updated submissions -- kept in lockstep with buildExcelFileName's
- * " (Updated)" suffix so a subject and its attachment always agree on New vs Updated. */
-export function buildSubmissionEmailSubject(label: string, isUpdated: boolean): string {
-  return isUpdated ? `[UPDATED] ${label}` : label;
+ * " (Updated)" suffix so a subject and its attachment always agree on New vs Updated. When
+ * `hasAir` is true the airplane emoji goes in front of everything (email subject only -- never
+ * the Excel file name, which Import Excel matches exactly). */
+export function buildSubmissionEmailSubject(label: string, isUpdated: boolean, hasAir: boolean): string {
+  const subject = isUpdated ? `[UPDATED] ${label}` : label;
+  return hasAir ? `${AIR_SUBJECT_PREFIX}${subject}` : subject;
 }
 
 export function buildSubmissionFileName(label: string, isUpdated: boolean): string {

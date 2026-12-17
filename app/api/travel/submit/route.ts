@@ -5,7 +5,7 @@ import { validateForm } from "@/lib/travel/validation";
 import { addSubmission } from "@/lib/portal/submissions";
 import { sendGraphEmailWithAttachments, type GraphEmailAttachmentBuffer } from "@/lib/email/graph";
 import { formatMmk, ordinal, todayIso } from "@/lib/travel/format";
-import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLabel } from "@/lib/travel/submission-naming";
+import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLabel, hasAirTravel } from "@/lib/travel/submission-naming";
 import { isOverSubmissionLimit, oversizedFilesMessage, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
 import { deleteRequestUploadBlobs } from "@/lib/travel/request-uploads-cleanup";
 import {
@@ -135,7 +135,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const label = buildSubmissionLabel(form.header.team, form.header.name, "TR", form.header.month, meta.number as number);
   const isUpdated = meta.type === "updated";
-  const subject = buildSubmissionEmailSubject(label, isUpdated);
+  const subject = buildSubmissionEmailSubject(label, isUpdated, hasAirTravel(form.trips));
   const fileName = buildSubmissionFileName(label, isUpdated);
 
   // The traveller goes in To alongside HR -- both are primary recipients of the one email, not
