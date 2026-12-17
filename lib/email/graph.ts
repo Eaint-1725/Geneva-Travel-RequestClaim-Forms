@@ -132,6 +132,24 @@ export const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const SIMPLE_ATTACHMENT_MAX_BYTES = 3 * 1024 * 1024; // Graph: attachments >= this need an upload session
 const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // Graph recommends keeping each PUT chunk <= 4MB
 
+/** A signal that aborts after timeoutMs, or earlier when `outer` aborts (e.g. the reply's total
+ * time limit). Uses AbortSignal.any (Node 20.3+, no listener build-up on `outer`); the hand-made
+ * fallback is only for older runtimes. */
+export function withTimeout(timeoutMs: number, outer?: AbortSignal): AbortSignal {
+  const own = AbortSignal.timeout(timeoutMs);
+  if (!outer) return own;
+  if (typeof AbortSignal.any === "function") return AbortSignal.any([outer, own]);
+  const c = new AbortController();
+  const abort = (s: AbortSignal) => () => c.abort(s.reason);
+  if (outer.aborted) c.abort(outer.reason);
+  else if (own.aborted) c.abort(own.reason);
+  else {
+    outer.addEventListener("abort", abort(outer), { once: true });
+    own.addEventListener("abort", abort(own), { once: true });
+  }
+  return c.signal;
+}
+
 export interface GraphEmailAttachmentBuffer {
   name: string;
   contentType: string;
@@ -175,6 +193,7 @@ async function attachSmallFile(
   sender: string,
   messageId: string,
   file: GraphEmailAttachmentBuffer,
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await fetch(
     `${GRAPH_BASE}/users/${encodeURIComponent(sender)}/messages/${encodeURIComponent(messageId)}/attachments`,
@@ -187,7 +206,7 @@ async function attachSmallFile(
         contentType: file.contentType,
         contentBytes: file.content.toString("base64"),
       }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: withTimeout(FETCH_TIMEOUT_MS, signal),
     },
   );
   console.log(`[graph:attachSmall] name=${file.name} status=${res.status} ok=${res.ok}`);
@@ -199,6 +218,7 @@ async function attachLargeFile(
   sender: string,
   messageId: string,
   file: GraphEmailAttachmentBuffer,
+  signal?: AbortSignal,
 ): Promise<void> {
   const sessionRes = await fetch(
     `${GRAPH_BASE}/users/${encodeURIComponent(sender)}/messages/${encodeURIComponent(messageId)}/attachments/createUploadSession`,
@@ -213,7 +233,7 @@ async function attachLargeFile(
           size: file.content.byteLength,
         },
       }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: withTimeout(FETCH_TIMEOUT_MS, signal),
     },
   );
   console.log(`[graph:uploadSession] name=${file.name} status=${sessionRes.status} ok=${sessionRes.ok}`);
@@ -238,7 +258,7 @@ async function attachLargeFile(
         "Content-Range": `bytes ${start}-${end - 1}/${total}`,
       },
       body: chunkBuffer,
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: withTimeout(FETCH_TIMEOUT_MS, signal),
     });
     if (!putRes.ok) {
       throw new Error(`Graph upload chunk for "${file.name}" (bytes ${start}-${end - 1}) failed (${putRes.status}): ${await putRes.text()}`);
@@ -261,33 +281,44 @@ export async function sendDraftMessage(accessToken: string, sender: string, mess
   if (!res.ok) throw new GraphHttpError(`Graph send failed (${res.status}): ${await res.text()}`, res.status);
 }
 
-/** Attaches one file to an existing message (draft): inline when small, upload session when large. */
+/** Attaches one file to an existing message (draft): inline when small, upload session when large.
+ * `signal` (optional) stops the upload, including a request in progress. */
 export async function attachFileToMessage(
   accessToken: string,
   sender: string,
   messageId: string,
   file: GraphEmailAttachmentBuffer,
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
   if (file.content.byteLength < SIMPLE_ATTACHMENT_MAX_BYTES) {
-    await attachSmallFile(accessToken, sender, messageId, file);
+    await attachSmallFile(accessToken, sender, messageId, file, signal);
   } else {
-    await attachLargeFile(accessToken, sender, messageId, file);
+    await attachLargeFile(accessToken, sender, messageId, file, signal);
   }
 }
 
 /** Best-effort delete of a draft that will not be sent. Never throws -- a leftover draft is
  * harmless, and a cleanup failure must not change what the user is told. */
-export async function deleteMessageQuietly(accessToken: string, sender: string, messageId: string): Promise<void> {
+export async function deleteMessageQuietly(accessToken: string, sender: string, messageId: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<void> {
   try {
     const res = await fetch(`${GRAPH_BASE}/users/${encodeURIComponent(sender)}/messages/${encodeURIComponent(messageId)}`, {
       method: "DELETE",
       headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    console.log(`[graph:deleteDraft] status=${res.status} ok=${res.ok}`);
+    if (res.ok) console.log(`[graph:deleteDraft] status=${res.status} ok=true`);
+    else console.warn(`[graph:deleteDraft] failed status=${res.status} (unused draft left in Drafts)`);
   } catch (e) {
-    console.warn(`[graph:deleteDraft] error=${e instanceof Error ? e.name : "unknown"}`);
+    console.warn(`[graph:deleteDraft] failed error=${e instanceof Error ? e.name : "unknown"} (unused draft left in Drafts)`);
   }
+}
+
+/** How long each part of a normal send took, in ms. */
+export interface NewEmailTimings {
+  draftMs: number;
+  uploadMs: number;
+  sendMs: number;
 }
 
 /** The normal new-email send (draft, attachments, send), with a token the caller already has. */
@@ -295,12 +326,22 @@ export async function sendNewEmailWithAttachments(
   accessToken: string,
   sender: string,
   params: SendGraphEmailWithAttachmentsParams,
+  timings?: NewEmailTimings,
 ): Promise<void> {
+  let t = Date.now();
   const messageId = await createDraftMessage(accessToken, sender, params);
+  if (timings) timings.draftMs = Date.now() - t;
+  t = Date.now();
   for (const file of params.attachments) {
     await attachFileToMessage(accessToken, sender, messageId, file);
   }
-  await sendDraftMessage(accessToken, sender, messageId);
+  if (timings) timings.uploadMs = Date.now() - t;
+  t = Date.now();
+  try {
+    await sendDraftMessage(accessToken, sender, messageId);
+  } finally {
+    if (timings) timings.sendMs = Date.now() - t;
+  }
 }
 
 export async function sendGraphEmailWithAttachments(params: SendGraphEmailWithAttachmentsParams): Promise<void> {
