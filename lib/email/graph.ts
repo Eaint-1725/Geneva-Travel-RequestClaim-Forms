@@ -9,13 +9,25 @@ function requireEnv(name: string): string {
   return value;
 }
 
+/** A Graph call that got an HTTP response with a non-2xx status -- `status` lets callers tell a
+ * definite rejection (4xx) from an unclear outcome (5xx, 408, 429). A timeout or network error is
+ * never a GraphHttpError, so it always reads as unclear. */
+export class GraphHttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+    this.name = "GraphHttpError";
+  }
+}
+
 interface GraphTokenResponse {
   access_token: string;
   token_type: string;
   expires_in: number;
 }
 
-async function getGraphAccessToken(): Promise<string> {
+export async function getGraphAccessToken(): Promise<string> {
   const tenantId = requireEnv("GRAPH_TENANT_ID");
   const clientId = requireEnv("GRAPH_CLIENT_ID");
   const clientSecret = requireEnv("GRAPH_CLIENT_SECRET");
@@ -116,7 +128,7 @@ export async function sendGraphEmail(params: SendGraphEmailParams): Promise<void
 // message, attaches each file (small ones in one call, large ones via a chunked upload
 // session), then sends the draft. New exports only -- nothing above changes.
 
-const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+export const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const SIMPLE_ATTACHMENT_MAX_BYTES = 3 * 1024 * 1024; // Graph: attachments >= this need an upload session
 const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // Graph recommends keeping each PUT chunk <= 4MB
 
@@ -234,7 +246,7 @@ async function attachLargeFile(
   }
 }
 
-async function sendDraftMessage(accessToken: string, sender: string, messageId: string): Promise<void> {
+export async function sendDraftMessage(accessToken: string, sender: string, messageId: string): Promise<void> {
   const res = await fetch(
     `${GRAPH_BASE}/users/${encodeURIComponent(sender)}/messages/${encodeURIComponent(messageId)}/send`,
     {
@@ -246,22 +258,53 @@ async function sendDraftMessage(accessToken: string, sender: string, messageId: 
   // Same discipline as sendGraphEmail: /send returns 202 with an empty body on success --
   // status is the only signal, never parse a body on this path.
   console.log(`[graph:send] status=${res.status} ok=${res.ok}`);
-  if (!res.ok) throw new Error(`Graph send failed (${res.status}): ${await res.text()}`);
+  if (!res.ok) throw new GraphHttpError(`Graph send failed (${res.status}): ${await res.text()}`, res.status);
+}
+
+/** Attaches one file to an existing message (draft): inline when small, upload session when large. */
+export async function attachFileToMessage(
+  accessToken: string,
+  sender: string,
+  messageId: string,
+  file: GraphEmailAttachmentBuffer,
+): Promise<void> {
+  if (file.content.byteLength < SIMPLE_ATTACHMENT_MAX_BYTES) {
+    await attachSmallFile(accessToken, sender, messageId, file);
+  } else {
+    await attachLargeFile(accessToken, sender, messageId, file);
+  }
+}
+
+/** Best-effort delete of a draft that will not be sent. Never throws -- a leftover draft is
+ * harmless, and a cleanup failure must not change what the user is told. */
+export async function deleteMessageQuietly(accessToken: string, sender: string, messageId: string): Promise<void> {
+  try {
+    const res = await fetch(`${GRAPH_BASE}/users/${encodeURIComponent(sender)}/messages/${encodeURIComponent(messageId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    console.log(`[graph:deleteDraft] status=${res.status} ok=${res.ok}`);
+  } catch (e) {
+    console.warn(`[graph:deleteDraft] error=${e instanceof Error ? e.name : "unknown"}`);
+  }
+}
+
+/** The normal new-email send (draft, attachments, send), with a token the caller already has. */
+export async function sendNewEmailWithAttachments(
+  accessToken: string,
+  sender: string,
+  params: SendGraphEmailWithAttachmentsParams,
+): Promise<void> {
+  const messageId = await createDraftMessage(accessToken, sender, params);
+  for (const file of params.attachments) {
+    await attachFileToMessage(accessToken, sender, messageId, file);
+  }
+  await sendDraftMessage(accessToken, sender, messageId);
 }
 
 export async function sendGraphEmailWithAttachments(params: SendGraphEmailWithAttachmentsParams): Promise<void> {
   const sender = requireEnv("GRAPH_SENDER");
   const accessToken = await getGraphAccessToken();
-
-  const messageId = await createDraftMessage(accessToken, sender, params);
-
-  for (const file of params.attachments) {
-    if (file.content.byteLength < SIMPLE_ATTACHMENT_MAX_BYTES) {
-      await attachSmallFile(accessToken, sender, messageId, file);
-    } else {
-      await attachLargeFile(accessToken, sender, messageId, file);
-    }
-  }
-
-  await sendDraftMessage(accessToken, sender, messageId);
+  await sendNewEmailWithAttachments(accessToken, sender, params);
 }

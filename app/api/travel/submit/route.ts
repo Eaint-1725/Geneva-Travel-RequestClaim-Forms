@@ -3,7 +3,8 @@ import { get } from "@vercel/blob";
 import { buildTravelRequestWorkbook } from "@/lib/travel/export-workbook";
 import { validateForm } from "@/lib/travel/validation";
 import { addSubmission } from "@/lib/portal/submissions";
-import { sendGraphEmailWithAttachments, type GraphEmailAttachmentBuffer } from "@/lib/email/graph";
+import { type GraphEmailAttachmentBuffer } from "@/lib/email/graph";
+import { ReplySendError, sendSubmissionEmail } from "@/lib/email/submission-email";
 import { formatMmk, ordinal, todayIso } from "@/lib/travel/format";
 import { buildSubmissionEmailSubject, buildSubmissionFileName, buildSubmissionLabel, hasAirTravel } from "@/lib/travel/submission-naming";
 import { isOverSubmissionLimit, oversizedFilesMessage, submissionTooLargeMessage, submissionTotalBytes } from "@/lib/travel/submission-size";
@@ -21,6 +22,10 @@ export const runtime = "nodejs";
 // default 10s limit, especially with multiple large attachments -- raise the budget accordingly
 // (matches app/api/travel/claim/submit/route.ts).
 export const maxDuration = 60;
+
+// Shown when an Updated reply's send outcome is unclear (see lib/email/submission-email.ts).
+const UNCLEAR_SEND_MESSAGE =
+  "We couldn't confirm that your update reached HR. Please check your inbox for the email before submitting again.";
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -135,7 +140,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const label = buildSubmissionLabel(form.header.team, form.header.name, "TR", form.header.month, meta.number as number);
   const isUpdated = meta.type === "updated";
-  const subject = buildSubmissionEmailSubject(label, isUpdated, hasAirTravel(form.trips));
+  const hasAir = hasAirTravel(form.trips);
+  const subject = buildSubmissionEmailSubject(label, isUpdated, hasAir);
   const fileName = buildSubmissionFileName(label, isUpdated);
 
   // The traveller goes in To alongside HR -- both are primary recipients of the one email, not
@@ -190,16 +196,27 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    await sendGraphEmailWithAttachments({
+    // New: the normal email, as before. Updated: a reply to the earlier email of the same
+    // submission when one is found, otherwise the normal [UPDATED] email (lib/email/submission-email.ts).
+    const sent = await sendSubmissionEmail({
+      label,
+      isUpdated,
+      subject,
+      hasAir,
+      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, fileName),
       to: recipients,
       replyTo: form.header.email,
-      subject,
-      bodyText: buildEmailBody(form, meta, grandTotal.totalAmountMmk, fileName),
+      hrRecipient,
+      travellerEmail,
       attachments,
     });
-    console.log("[travel-submit] step=sendMail ok");
+    console.log(`[travel-submit] step=sendMail ok mode=${sent.mode}${sent.mode === "new" ? ` reason=${sent.reason}` : ""}`);
   } catch (e) {
     console.error("[travel-submit] step=sendMail error", e);
+    if (e instanceof ReplySendError && e.unclear) {
+      // The reply may have gone out -- don't invite a blind retry that could email HR twice.
+      return NextResponse.json({ error: UNCLEAR_SEND_MESSAGE }, { status: 502 });
+    }
     // ORDERING: the email did not go out -- keep every attachment blob so the user can retry
     // without re-uploading. Cleanup below must only ever run after this point, never before it.
     return NextResponse.json({ error: "Couldn't email HR — please try again" }, { status: 502 });
