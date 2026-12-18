@@ -28,6 +28,7 @@ HIV = HSS
   Medical Officer
   Dr Nabeel Mangadan Konath
 - Other teams keep their own blocks: MAL = Dr. Deyer Gopinath / Medical Officer / Malaria Team; EPI = Team Leader (WHO - EPI); all others = Team Leader.
+- MAL Travel Claim Excel only: no approver block at all (no dotted line, no Dr. Deyer Gopinath / Medical Officer / Malaria Team), and nothing left in its place. The MAL Travel Request Excel keeps the block. One claim-only exception: getClaimApproverBlock() in lib/travel/approvers.ts returns null for MAL; never edit the MAL block itself for this. The employee and HR signature columns, Notes, totals and print setup are unchanged.
 
 Trip rows
 - Travel Request trip dates: today or later. Travel Claim trip dates: on or before the submission date.

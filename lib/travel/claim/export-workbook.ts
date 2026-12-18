@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { calcRow, composeTravellerCapacity } from "../calc";
-import { getApproverBlock } from "../approvers";
+import { getClaimApproverBlock } from "../approvers";
 import { teamUsesNotes } from "../team-rules";
 import { embedJsonSheet } from "../excel-embed";
 import type { Row } from "../types";
@@ -12,7 +12,7 @@ import type { TravelClaimForm, TravelClaimImportPayload } from "./types";
 // Same line-by-line workbook layout as lib/travel/export-workbook.ts (request), duplicated
 // rather than shared: the two exports are already expected to diverge further (actual-vs-
 // estimate, receipts, etc.), and the only genuinely shared pieces -- calcRow,
-// composeTravellerCapacity, getApproverBlock -- are imported from lib/travel/, not reimplemented.
+// composeTravellerCapacity, getClaimApproverBlock -- are imported from lib/travel/, not reimplemented.
 
 const COLS = 19; // A..S
 const MANUAL_FILL = "FFF2DCDB"; // Accent2 Lighter 80% -- manual entry
@@ -345,16 +345,17 @@ export async function buildTravelClaimWorkbook(form: TravelClaimForm, unRates: U
     }
   }
 
-  const approverLines = getApproverBlock(form.header.team);
+  // null = this team's claim has no approver block (MAL) -- see getClaimApproverBlock.
+  const approverLines = getClaimApproverBlock(form.header.team);
 
   const sigTop = row;
   ws.getCell(sigTop, 1).value = "……………………………….";
   ws.getCell(sigTop, 5).value = "……………………………….";
-  ws.getCell(sigTop, 11).value = "……………………………….";
+  if (approverLines) ws.getCell(sigTop, 11).value = "……………………………….";
   row += 1;
   ws.getCell(row, 1).value = form.header.name;
   ws.getCell(row, 5).value = "HR Company (P&O)";
-  approverLines.forEach((line, i) => {
+  approverLines?.forEach((line, i) => {
     ws.getCell(row + i, 11).value = line;
   });
   row += 1;
